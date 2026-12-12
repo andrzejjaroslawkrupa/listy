@@ -16,14 +16,16 @@ from homeassistant.components.todo import (
     TodoListEntity,
     TodoListEntityFeature,
 )
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError, PlatformNotReady
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator, UpdateFailed
 
 _LOGGER = logging.getLogger(__name__)
+DOMAIN = "listy"
 SCAN_INTERVAL = timedelta(seconds=30)
 
 PLATFORM_SCHEMA = TODO_PLATFORM_SCHEMA.extend({vol.Required("url"): cv.url})
@@ -44,15 +46,15 @@ class TodoApi:
             r.raise_for_status()
             return await r.json()
 
-    async def post(self, list_id: str, action: str, body: dict) -> None:
+    async def post(self, path: str, body: dict) -> None:
         async with self._session.post(
-            f"{self._url}/api/{list_id}/{action}", json=body,
+            f"{self._url}/api/{path}", json=body,
             headers={"X-Todo": "1"}, timeout=aiohttp.ClientTimeout(total=10),
         ) as r:
             if r.status == 409:
                 raise HomeAssistantError("The list changed in the meantime; try again")
             if r.status != 200:
-                raise HomeAssistantError(f"listy-web {action} failed: HTTP {r.status} {await r.text()}")
+                raise HomeAssistantError(f"listy-web {path} failed: HTTP {r.status} {await r.text()}")
 
 
 async def async_setup_platform(hass: HomeAssistant, config, async_add_entities, discovery_info=None) -> None:
@@ -69,11 +71,45 @@ async def async_setup_platform(hass: HomeAssistant, config, async_add_entities, 
         hass, _LOGGER, name="listy", update_method=fetch, update_interval=SCAN_INTERVAL
     )
     await coordinator.async_refresh()
-    if not coordinator.data:
-        raise HomeAssistantError("listy: listy-web not reachable at setup")
-    entities = [ListyList(coordinator, api, lid) for lid in coordinator.data]
-    _take_over_old_entities(hass, entities)
-    async_add_entities(entities)
+    if not coordinator.last_update_success:
+        raise PlatformNotReady("listy-web not reachable")  # Home Assistant tries again later
+    known: dict[str, ListyList] = {}
+
+    @callback
+    def sync() -> None:
+        """One entity per list: add those made in another Listy app, remove those deleted there."""
+        if not coordinator.last_update_success:
+            return
+        new = [ListyList(coordinator, api, lid) for lid in coordinator.data if lid not in known]
+        known.update({e.list_id: e for e in new})
+        if new:
+            _take_over_old_entities(hass, new)
+            async_add_entities(new)
+        for lid in [lid for lid in known if lid not in coordinator.data]:
+            hass.async_create_task(_forget(hass, known.pop(lid)))
+
+    sync()
+    coordinator.async_add_listener(sync)
+
+    async def new_list(call: ServiceCall) -> None:
+        await api.post("new", {"type": "dated" if call.data["dated"] else "list", "title": call.data["title"]})
+        await coordinator.async_refresh()
+
+    hass.services.async_register(DOMAIN, "new_list", new_list, vol.Schema(
+        {vol.Required("title"): cv.string, vol.Optional("dated", default=False): cv.boolean}))
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        "rename_list", {vol.Required("title"): cv.string, vol.Optional("dated"): cv.boolean}, "async_rename_list")
+    platform.async_register_entity_service("delete_list", {}, "async_delete_list")
+
+
+async def _forget(hass: HomeAssistant, entity: ListyList) -> None:
+    """The list was deleted: remove its entity for good, not just as "unavailable"."""
+    reg = er.async_get(hass)
+    if entity.entity_id and reg.async_get(entity.entity_id):
+        reg.async_remove(entity.entity_id)  # also removes the running entity
+    else:
+        await entity.async_remove(force_remove=True)
 
 
 def _take_over_old_entities(hass: HomeAssistant, entities: list[ListyList]) -> None:
@@ -150,6 +186,9 @@ class ListyList(CoordinatorEntity, TodoListEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
+        lst = (self.coordinator.data or {}).get(self._list_id)
+        if lst:
+            self._attr_name = lst["title"]
         self._update_items()
         super()._handle_coordinator_update()
 
@@ -162,7 +201,7 @@ class ListyList(CoordinatorEntity, TodoListEntity):
         return self._raw[uid]
 
     async def async_create_todo_item(self, item: TodoItem) -> None:
-        await self._api.post(self._list_id, "add", {"text": item.summary or ""})
+        await self._api.post(f"{self._list_id}/add", {"text": item.summary or ""})
         await self.coordinator.async_request_refresh()
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
@@ -172,14 +211,23 @@ class ListyList(CoordinatorEntity, TodoListEntity):
             new = item.summary.strip()
             if "@" not in new:  # keep the date part (e.g. " @10.10.2026+6w") when only the name changes
                 new += raw[len(text):]
-            await self._api.post(self._list_id, "edit", {"line": line, "text": raw, "new": new})
+            await self._api.post(f"{self._list_id}/edit", {"line": line, "text": raw, "new": new})
             raw = " ".join(new.split())  # same line, new text (what the server wrote)
         if item.status is not None and item.status != current.status:
-            await self._api.post(self._list_id, "toggle", {"line": line, "text": raw})
+            await self._api.post(f"{self._list_id}/toggle", {"line": line, "text": raw})
         await self.coordinator.async_request_refresh()
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         for uid in uids:  # one at a time: line numbers shift after each delete
             line, raw, _ = await self._fresh(uid)
-            await self._api.post(self._list_id, "delete", {"line": line, "text": raw})
+            await self._api.post(f"{self._list_id}/delete", {"line": line, "text": raw})
         await self.coordinator.async_request_refresh()
+
+    async def async_rename_list(self, title: str, dated: bool | None = None) -> None:
+        await self._api.post(f"{self._list_id}/rename", {"title": title} | ({} if dated is None else {"dated": dated}))
+        await self.coordinator.async_refresh()
+
+    async def async_delete_list(self) -> None:
+        """The server keeps the file in its .trash folder."""
+        await self._api.post(f"{self._list_id}/remove", {})
+        await self.coordinator.async_refresh()

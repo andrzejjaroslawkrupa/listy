@@ -17,7 +17,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: ../contents/config/config.qml:6
+#: ../contents/config/config.qml:6 ../contents/ui/main.qml:225
 msgid "List"
 msgstr ""
 
@@ -25,150 +25,182 @@ msgstr ""
 msgid "Connecting…"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:32
+#: ../contents/ui/configGeneral.qml:28
 msgid "This doesn't look like a Listy server"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:34
+#: ../contents/ui/configGeneral.qml:30
 msgid ""
 "The server refused (403): add this host name to allowed_hosts in web.json"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:36
+#: ../contents/ui/configGeneral.qml:32
 msgid "Can't reach the server"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:36
+#: ../contents/ui/configGeneral.qml:32
 msgid "Can't reach the server (HTTP %1)"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:47
+#: ../contents/ui/configGeneral.qml:39
+msgid "First list"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:57
 msgid "Listy server:"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:48
-msgid "empty = local file, e.g. http://myserver:8770"
+#: ../contents/ui/configGeneral.qml:58
+msgid "empty = this computer, e.g. http://myserver:8770"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:54
-msgid "List:"
+#: ../contents/ui/configGeneral.qml:64
+msgid "List or note:"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:72
-msgid "File:"
-msgstr ""
-
-#: ../contents/ui/configGeneral.qml:74
-msgid "empty = ~/todo.md (full path)"
-msgstr ""
-
-#: ../contents/ui/configGeneral.qml:79
-msgid "Dated items:"
-msgstr ""
-
-#: ../contents/ui/configGeneral.qml:81
-msgid "Add form with start date + weeks"
-msgstr ""
-
-#: ../contents/ui/configGeneral.qml:85
+#: ../contents/ui/configGeneral.qml:84
 msgid "Default weeks:"
 msgstr ""
 
-#: ../contents/ui/configGeneral.qml:91
-msgid "With a server set, dated lists come from the server's settings."
-msgstr ""
-
-#: ../contents/ui/main.qml:35
-msgid "Todo"
-msgstr ""
-
-#: ../contents/ui/main.qml:45
+#: ../contents/ui/main.qml:47
 msgctxt "waiting period"
 msgid "%1 week"
 msgid_plural "%1 weeks"
 msgstr[0] ""
 msgstr[1] ""
 
-#: ../contents/ui/main.qml:46
+#: ../contents/ui/main.qml:48
 msgctxt "waiting period"
 msgid "%1 day"
 msgid_plural "%1 days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: ../contents/ui/main.qml:49
+#: ../contents/ui/main.qml:51
 msgctxt "start date · waiting period"
 msgid "start %1 · +%2"
 msgstr ""
 
-#: ../contents/ui/main.qml:116
+#: ../contents/ui/main.qml:106
 msgid ""
-"This note was changed elsewhere meanwhile. Save again to replace that "
-"version with yours."
+"This was changed elsewhere meanwhile. Save again to replace that version "
+"with yours."
 msgstr ""
 
-#: ../contents/ui/main.qml:168
-msgid "offline"
+#: ../contents/ui/main.qml:109
+msgid "The server is too old for this: update Listy there"
+msgstr ""
+
+#: ../contents/ui/main.qml:153
+msgid "Show another list or note, or make a new one"
 msgstr ""
 
 #: ../contents/ui/main.qml:170
+msgid "New list or note…"
+msgstr ""
+
+#: ../contents/ui/main.qml:179
+msgid "offline"
+msgstr ""
+
+#: ../contents/ui/main.qml:181
 msgid "Server unreachable, showing the last known list (read-only)"
 msgstr ""
 
-#: ../contents/ui/main.qml:178
+#: ../contents/ui/main.qml:189
 msgid "Edit"
 msgstr ""
 
-#: ../contents/ui/main.qml:187
+#: ../contents/ui/main.qml:198
 msgid "Remove done items"
 msgstr ""
 
-#: ../contents/ui/main.qml:195
-msgid "Open the list file in an editor"
+#: ../contents/ui/main.qml:207
+msgid "Open the file in an editor"
 msgstr ""
 
-#: ../contents/ui/main.qml:195
+#: ../contents/ui/main.qml:207
 msgid "Open the web page"
 msgstr ""
 
-#: ../contents/ui/main.qml:232
-msgid "Cancel"
+#: ../contents/ui/main.qml:226
+msgid "List with dates"
+msgstr ""
+
+#: ../contents/ui/main.qml:227
+msgid "Note"
 msgstr ""
 
 #: ../contents/ui/main.qml:233
-msgid "Save"
+msgid "Title"
 msgstr ""
 
-#: ../contents/ui/main.qml:317
+#: ../contents/ui/main.qml:236
+msgid "Items have dates"
+msgstr ""
+
+#: ../contents/ui/main.qml:242
+msgid "Text"
+msgstr ""
+
+#: ../contents/ui/main.qml:252 ../contents/ui/main.qml:360
 msgid "Delete"
 msgstr ""
 
-#: ../contents/ui/main.qml:325
+#: ../contents/ui/main.qml:252
+msgid "Really delete?"
+msgstr ""
+
+#: ../contents/ui/main.qml:257
+msgid "Cancel"
+msgstr ""
+
+#: ../contents/ui/main.qml:259
+msgid "Create"
+msgstr ""
+
+#: ../contents/ui/main.qml:259
+msgid "Save"
+msgstr ""
+
+#: ../contents/ui/main.qml:276
+msgid "Empty note"
+msgstr ""
+
+#: ../contents/ui/main.qml:368
+msgid "No lists yet"
+msgstr ""
+
+#: ../contents/ui/main.qml:368
 msgid "Nothing to do"
 msgstr ""
 
-#: ../contents/ui/main.qml:335
+#: ../contents/ui/main.qml:368
+msgid "This list is gone; click the title to pick another"
+msgstr ""
+
+#: ../contents/ui/main.qml:378
 msgid "Add item and press Enter"
 msgstr ""
 
-#: ../contents/ui/main.qml:335
+#: ../contents/ui/main.qml:378
 msgid "Name (Enter = add)"
 msgstr ""
 
-#: ../contents/ui/main.qml:342
+#: ../contents/ui/main.qml:385
 msgid "Start"
 msgstr ""
 
-#: ../contents/ui/main.qml:347
+#: ../contents/ui/main.qml:390
 msgctxt "date format hint, keep the order day.month.year"
 msgid "dd.mm.yyyy"
 msgstr ""
 
-#: ../contents/ui/main.qml:358
+#: ../contents/ui/main.qml:401
 msgctxt "weeks, short"
 msgid "wk"
 msgstr ""
 
-#: ../contents/ui/main.qml:360
+#: ../contents/ui/main.qml:403
 msgid "Add"
 msgstr ""

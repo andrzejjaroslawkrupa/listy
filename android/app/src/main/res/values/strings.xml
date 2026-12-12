@@ -4,9 +4,9 @@
 <resources>
     <string name="app_name" translatable="false">Listy</string>
     <string name="widget_name">List</string>
-    <string name="widget_description">One list to tick off – you pick which</string>
+    <string name="widget_description">One list or note – you pick which</string>
     <string name="cover_widget_name">List (cover screen)</string>
-    <string name="cover_widget_description">A list on the cover screen – tap the title to switch lists</string>
+    <string name="cover_widget_description">A list or note on the cover screen – tap the title for the next one</string>
 
     <string name="clear_done">Clear done</string>
     <string name="server_address">Server address</string>
@@ -23,12 +23,17 @@
     <string name="start">Start</string>
     <string name="weeks_short">wk</string>
     <string name="server_help">Address of the Listy server, e.g. http://myserver:8770 (over Tailscale).</string>
-    <string name="server_no_lists">The server answered, but without lists</string>
+    <string name="not_listy">This doesn\'t look like a Listy server</string>
     <string name="checking">Checking…</string>
     <string name="cancel">Cancel</string>
     <string name="cover_settings">Cover screen</string>
     <string name="cover_settings_help">Ticked lists and notes are shown on the cover screen, in this order. Tapping the widget\'s title moves to the next one. New ones start ticked.</string>
-    <string name="new_note">New note</string>
+    <string name="new_item">New</string>
+    <string name="type_list">List</string>
+    <string name="type_dated">List with dates</string>
+    <string name="with_dates">Items have dates</string>
+    <string name="create">Create</string>
+    <string name="no_lists_yet">No lists yet – add one with the button at the top</string>
     <string name="note">Note</string>
     <string name="note_title">Title</string>
     <string name="note_text">Text</string>
@@ -38,9 +43,9 @@
     <string name="discard_changes">Discard your changes?</string>
     <string name="discard">Discard</string>
     <string name="keep_editing">Keep editing</string>
-    <string name="delete_note">Delete the note “%1$s”?</string>
-    <string name="note_conflict">This note was changed elsewhere meanwhile. Save again to replace that version with yours.</string>
-    <string name="notes_off">Notes are off on the server: update Listy there and set notes_dir in web.json</string>
+    <string name="delete_item">Delete “%1$s”?</string>
+    <string name="note_conflict">This was changed elsewhere meanwhile. Save again to replace that version with yours.</string>
+    <string name="server_old">The server is too old for this: update Listy there</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="error_403">The server refused the address (403): add this name to allowed_hosts in web.json</string>

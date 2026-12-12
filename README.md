@@ -1,13 +1,14 @@
 # Listy
 
-Plain Markdown todo lists (`~/todo.md`, plus any number of others such as `~/shopping.md`) that you can view and
-edit from the command line, the KDE Plasma desktop, a browser, Home Assistant, Windows and Android. The
-files stay the source of truth: edit them by hand, with the CLI, or from any of the clients below.
+Todo lists and plain text notes, one Markdown file each, all in one folder (`~/Listy`). View, create, edit, rename and
+delete them from the command line, the KDE Plasma desktop, a browser, Windows and Android, and use the lists in Home
+Assistant. The files are the source of truth: what a file is, its title and its content are all in the file, so you can
+also edit, add or remove files by hand.
 
 | Part | Path | What it is |
 |---|---|---|
-| CLI | `listy.py` | `listy add/done N/rm N/clear/json`, `-l NAME` picks `~/NAME.md` |
-| Plasma widget | `plasmoid/` | Plasma 6 applet `io.github.listy`, polls the file every 2 s, or a listy-web server |
+| CLI | `listy.py` | `listy lists`, `listy new list\|dated\|note TITLE`, `listy -l NAME add/done N/rm N/clear/rename/trash`; also the code the web server and the widget share |
+| Plasma widget | `plasmoid/` | Plasma 6 applet `io.github.listy`, shows one list or note from the local folder or a listy-web server; click its title to switch or add one |
 | Web page | `listy-web.py`, `web/` | PWA served on one address you choose (e.g. a Tailscale IP), systemd unit `listy-web.service` |
 | Home Assistant | `ha/custom_components/listy` | to-do entities synced through the web API |
 | Windows app | `windows/` | "Listy": Tauri app, one desktop window per list, through the web API |
@@ -16,28 +17,26 @@ files stay the source of truth: edit them by hand, with the CLI, or from any of 
 ## File format
 
 ```markdown
-# List title
+---
+type: list                                ← list, dated (a list whose items have dates) or note
+order: 1                                  ← position among the others (optional)
+---
+# Title
 ## Section
 - [ ] task
 - [x] done task
 - [ ] Change water filter @10.10.2026+6w    ← start date + offset (w = weeks, d = days)
 ```
 
-Dated items are for things that come due some time after you start them (maintenance, follow-ups, anything
-with a waiting period). They are coloured grey before the date, green for 7 days after it, yellow the next 7 and
-red after that, and are displayed sorted by due date. Lists named in the web config's `dated` key get an add form
-with a start date and a number of weeks.
+The header is written by the apps. A file without one works too: with checkboxes it is a list, otherwise a note. The file
+name is the list's id and stays the same when the title changes. Deleted lists and notes are moved to `.trash` in the folder.
 
-## Notes
+**Dated lists** are for things that come due some time after you start them (maintenance, follow-ups, anything with a
+waiting period). Their add form asks for a start date and a number of weeks. Items are coloured grey before the date,
+green for 7 days after it, yellow the next 7 and red after that, and are displayed sorted by due date.
 
-Besides lists there are plain text notes. Set `notes_dir` in the web config (e.g. `"~/notes"`) and every `.md`/`.txt` file
-in that folder is a note; the web page and the Android app can also create and delete them. The text is shown exactly
-as written (no checkboxes, dates or formatting). An optional first line `# Title` names the note, otherwise the file
-name does. Deleted notes are moved to `.trash` in that folder.
-
-Notes can be read and edited on the web page, in the Android and Windows apps and in the Plasma widget (server mode);
-Home Assistant skips them. If a note changed elsewhere while you were editing it, the first save says so instead of
-overwriting it.
+**Notes** are plain text, shown exactly as written. If a note changed elsewhere while you were editing it, the first save
+says so instead of overwriting it.
 
 ## Languages
 
@@ -62,9 +61,9 @@ kpackagetool6 -t Plasma/Applet -i plasmoid             # widget (-u to upgrade);
 sudo ./install.sh                                      # web page service
 ```
 
-The widget shows `~/todo.md` by default. Right-click → Configure: pick another file, or set a **listy-web server**
-(e.g. `http://myserver:8770`) and a list, and the widget reads and edits that list over the network instead
-(e.g. on a laptop over Tailscale; shows "offline" and the last list read-only when the server can't be reached).
+The widget shows the first list; click its title to pick another or to make a new one. To use the lists of another
+computer (e.g. over Tailscale), right-click → Configure and set its **listy-web server** (e.g. `http://myserver:8770`);
+it shows "offline" and the last list read-only when the server can't be reached.
 
 Web page settings live in `~/.config/listy/web.json` (all optional):
 
@@ -73,13 +72,15 @@ Web page settings live in `~/.config/listy/web.json` (all optional):
   "host": "100.64.0.10",
   "port": 8770,
   "allowed_hosts": ["myserver"],
-  "lists": {"todo": "~/todo.md", "shopping": "~/shopping.md", "reminders": "~/reminders.md"},
-  "dated": ["reminders"],
-  "notes_dir": "~/notes"
+  "dir": "~/Listy"
 }
 ```
 
 `allowed_hosts` are the names you open the page by (also matched as `<name>.<tailnet>.ts.net`).
+
+Up to version 1.8 every list was named in this file (`lists`, `dated`) and notes had their own folder (`notes_dir`).
+`install.sh` runs `listy migrate`, which moves those files into the folder, adds their headers and leaves links at the
+lists' old places. Update the Plasma widget before that: older ones only know single files.
 
 HA: copy `ha/custom_components/listy` to `/config/custom_components/` and add to `configuration.yaml`:
 
@@ -89,13 +90,17 @@ todo:
     url: http://<server>:8770
 ```
 
+Every list becomes a to-do entity; lists made or deleted in another app appear and disappear by themselves. Home Assistant
+has no button for a new to-do list, so the integration adds actions: `listy.new_list`, `listy.rename_list` and
+`listy.delete_list`.
+
 ## Windows app
 
 `windows/` is a small Tauri 2 app (Rust + WebView2) that behaves like the Plasma widget on a Windows PC:
 
 - one frameless window per list, kept behind other windows (Win+D hides it; click the tray icon to bring it back)
-- drag by the header, resize at the edges; tray menu: show/hide each list, lock position, start with Windows,
-  server address, quit; the "–" button hides a list
+- drag by the header, resize at the edges; tray menu: show/hide each list, new list or note, lock position, start with
+  Windows, server address, quit; the pencil renames or deletes a list or edits a note, the "–" button hides it
 - polls the web API every 3 s; when the server can't be reached it shows the last known lists read-only
 - settings in `%APPDATA%\io.github.desktoptodo.listy\config.json` (server URL, positions); the first start asks for
   the server URL. The PC must reach listy-web (e.g. over Tailscale), and the name in the URL must be in `allowed_hosts`.
@@ -116,7 +121,7 @@ Windows 10/11). Local build on Windows: `cd windows && npm ci && npm run tauri b
 - Galaxy Z Flip cover screen: widget "List (cover screen)" (Settings → Cover screen → Widgets); it starts on the
   first list, tap its title to switch to the next list; on a Flip the app's settings (gear) also have
   "Cover screen": tick which lists and notes are shown there and set their order
-- notes are tabs too: the pencil opens the editor, the page icon at the top makes a new note
+- notes are tabs too; at the top, the page icon makes a new list or note, and the pencil edits or deletes the open one
 - first start asks for the Listy server URL (the phone must reach it, e.g. over Tailscale; the name must be in `allowed_hosts`)
 
 CI builds `Listy-android.apk`; it is signed with the release key from the repository secrets `LISTY_KEYSTORE_B64`
@@ -126,10 +131,20 @@ Local build: `cd android && ./gradlew assembleRelease` (JDK 17 + Android SDK; se
 
 ## Web API
 
-`GET /api/lists` · `POST /api/<list>/<add|edit|toggle|delete|clear>` with header `X-Todo: 1` and a JSON body.
-Notes have `type: "note"`, `text` and `rev`: `POST /api/new-note` `{title, text}`, `/api/<note>/save` `{title, text, rev}`,
-`/api/<note>/delete` `{rev}`; `409` if the note is no longer at `rev` (leave `rev` out to skip the check).
-Toggle/delete/edit send `{line, text}` and get `409` if the line changed meanwhile. Dated items carry `due`, `status`
+`GET /api/lists` gives everything: `id`, `title`, `type` (`list`/`note`), `dated`, `rev`, `items`, and a note's `text`.
+Changes are `POST` with header `X-Todo: 1` and a JSON body, and answer with all lists as they are afterwards:
+
+| Path | Body |
+|---|---|
+| `/api/new` | `{type: "list"/"dated"/"note", title, text}` → also the new `id` |
+| `/api/<id>/rename` | `{title, dated}` |
+| `/api/<id>/remove` | `{}` (whole list or note, to `.trash`) |
+| `/api/<list>/add` | `{text, unique}` |
+| `/api/<list>/toggle`, `delete`, `edit` | `{line, text}`, for edit also `new`; `409` if the line changed meanwhile |
+| `/api/<list>/clear` | `{}` (removes done items) |
+| `/api/<note>/save` | `{title, text, rev}`; `409` if the note is no longer at `rev` (leave it out to skip the check) |
+
+Dated items carry `due`, `status`
 and, with an offset, `start` + `spanN` + `spanUnit` (`w`/`d`) for clients to word in their own language (`dueText`,
 `startText`, `span` and `from` are older, Polish-worded fields kept for compatibility).
 

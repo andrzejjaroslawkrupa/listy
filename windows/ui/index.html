@@ -10,7 +10,7 @@
   <header data-drag>
     <h2 data-drag><span class="title" data-drag></span><span class="count" data-drag></span></h2>
     <span class="offline" data-drag hidden data-t-title="offlineTip">offline</span>
-    <button class="icon editnote" data-t-title="edit" hidden>✎</button>
+    <button class="icon editbtn" data-t-title="edit">✎</button>
     <button class="icon clear" data-t-title="clearDone" hidden>🧹</button>
     <button class="icon hide" data-t-title="hide">–</button>
   </header>
@@ -25,7 +25,9 @@
   <form class="editor" hidden>
     <input class="notetitle" autocomplete="off" data-t-placeholder="title">
     <textarea data-t-placeholder="noteText"></textarea>
-    <div class="row"><button data-t="save"></button> <button type="button" class="cancel" data-t="cancel"></button></div>
+    <label class="dates"><input type="checkbox"> <span data-t="withDates"></span></label>
+    <div class="row"><button data-t="save"></button> <button type="button" class="cancel" data-t="cancel"></button>
+      <button type="button" class="remove" data-t="del"></button></div>
   </form>
   <div class="status"></div>
 </section>

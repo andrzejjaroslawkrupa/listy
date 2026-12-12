@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -46,12 +46,12 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
@@ -132,10 +132,11 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize()) { SetupScreen(onDone = { setup = false }) }
                 } else {
                     var editing by rememberSaveable { mutableStateOf<String?>(null) }  // note id, "" = a new note
+                    var newTitle by rememberSaveable { mutableStateOf("") }
                     when (val id = editing) {
-                        null -> Lists(onSettings = { setup = true }, onEdit = { editing = it })
+                        null -> Lists(onSettings = { setup = true }, onEdit = { editing = it }, onNewNote = { newTitle = it; editing = "" })
                         else -> Surface(Modifier.fillMaxSize()) {
-                            NoteEditor(id.ifEmpty { null }) { openId ->
+                            NoteEditor(id.ifEmpty { null }, newTitle) { openId ->
                                 openId?.let { openList = it }
                                 editing = null
                             }
@@ -158,7 +159,8 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Lists(onSettings: () -> Unit, onEdit: (String) -> Unit) {
+    private fun Lists(onSettings: () -> Unit, onEdit: (String) -> Unit, onNewNote: (String) -> Unit) {
+        var dialog by rememberSaveable { mutableStateOf<String?>(null) }  // id of the list being changed, "" = new
         val snap by Repo.state.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
@@ -186,8 +188,13 @@ class MainActivity : ComponentActivity() {
                         if (current?.anyDone == true && snap.online) {
                             TextButton(onClick = { act(current.id, "clear") }) { Text(stringResource(R.string.clear_done)) }
                         }
-                        IconButton(onClick = { onEdit("") }, enabled = snap.online) {
-                            Icon(painterResource(R.drawable.ic_note_add), stringResource(R.string.new_note))
+                        if (current != null) {
+                            IconButton(onClick = { if (current.isNote) onEdit(current.id) else dialog = current.id }, enabled = snap.online) {
+                                Icon(Icons.Filled.Edit, stringResource(R.string.edit))
+                            }
+                        }
+                        IconButton(onClick = { dialog = "" }, enabled = snap.online) {
+                            Icon(painterResource(R.drawable.ic_note_add), stringResource(R.string.new_item))
                         }
                         IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.settings)) }
                     },
@@ -204,7 +211,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 if (lists.isEmpty()) {
-                    Text(stringResource(if (snap.online) R.string.loading else R.string.no_saved_lists), Modifier.padding(16.dp))
+                    Text(stringResource(if (snap.online) R.string.no_lists_yet else R.string.no_saved_lists), Modifier.padding(16.dp))
                     return@Column
                 }
                 ScrollableTabRow(selectedTabIndex = pager.currentPage.coerceAtMost(lists.lastIndex), edgePadding = 8.dp) {
@@ -224,31 +231,31 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                HorizontalPager(pager, Modifier.weight(1f), key = { lists[it].id }) { page ->
-                    val l = lists[page]
-                    if (l.note != null) NotePage(l, snap.online) { onEdit(l.id) } else ListPage(l, snap.online, ::act)
+                // the pager already knows the new page count while it still has the previous `lists`, hence getOrNull
+                HorizontalPager(pager, Modifier.weight(1f), key = { lists.getOrNull(it)?.id ?: "page $it" }) { page ->
+                    val l = lists.getOrNull(page) ?: return@HorizontalPager
+                    if (l.note != null) NotePage(l) else ListPage(l, snap.online, ::act)
                 }
                 current?.takeIf { !it.isNote }?.let { AddBar(it, snap.online, focusAdd && openList == null) { text -> act(it.id, "add", JSONObject().put("text", text)) } }
+            }
+        }
+        dialog?.let { id ->
+            ListDialog(lists.firstOrNull { it.id == id }, onNewNote) { openId ->
+                openId?.let { openList = it }
+                dialog = null
             }
         }
         LaunchedEffect(focusAdd) { if (focusAdd) { delay(500); focusAdd = false } }
     }
 
     @Composable
-    private fun NotePage(note: TodoList, online: Boolean, edit: () -> Unit) {
-        Box(Modifier.fillMaxSize()) {
-            SelectionContainer(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Text(
-                    note.note.orEmpty().ifEmpty { stringResource(R.string.empty_note) },
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
-                    color = if (note.note.isNullOrEmpty()) MaterialTheme.colorScheme.outline else Color.Unspecified,
-                )
-            }
-            if (online) {
-                FloatingActionButton(onClick = edit, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                    Icon(Icons.Filled.Edit, stringResource(R.string.edit))
-                }
-            }
+    private fun NotePage(note: TodoList) {
+        SelectionContainer(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Text(
+                note.note.orEmpty().ifEmpty { stringResource(R.string.empty_note) },
+                Modifier.fillMaxWidth().padding(16.dp),
+                color = if (note.note.isNullOrEmpty()) MaterialTheme.colorScheme.outline else Color.Unspecified,
+            )
         }
     }
 
@@ -397,16 +404,99 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** New list or note ([list] == null: asks which), or a list's title and whether its items have dates. */
+@Composable
+fun ListDialog(list: TodoList?, onNewNote: (String) -> Unit, onDone: (openId: String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var type by rememberSaveable { mutableStateOf("list") }
+    var title by rememberSaveable { mutableStateOf(list?.title.orEmpty()) }
+    var dated by rememberSaveable { mutableStateOf(list?.dated == true) }
+    var delete by rememberSaveable { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun run(openAfter: String?, call: suspend () -> ItemResult) {
+        busy = true; msg = null
+        scope.launch {
+            val r = call()
+            busy = false
+            if (r.ok) onDone(r.id ?: openAfter) else msg = r.error ?: ctx.getString(R.string.note_conflict)
+        }
+    }
+    if (delete && list != null) {
+        AlertDialog(
+            onDismissRequest = { delete = false },
+            text = { Text(msg ?: stringResource(R.string.delete_item, list.title)) },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = { run(null) { Repo.remove(ctx, list.id) } }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = { TextButton(onClick = { delete = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDone(null) },
+        title = { Text(stringResource(if (list == null) R.string.new_item else R.string.edit)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (list == null) {
+                    for ((t, label) in listOf("list" to R.string.type_list, "dated" to R.string.type_dated, "note" to R.string.note)) {
+                        Row(
+                            Modifier.fillMaxWidth().selectable(type == t, role = Role.RadioButton) { type = t }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(type == t, onClick = null)
+                            Text(stringResource(label), Modifier.padding(start = 12.dp))
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    title, { title = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                    placeholder = { Text(stringResource(R.string.note_title)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                if (list != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp)
+                            .toggleable(dated, role = Role.Checkbox, onValueChange = { dated = it }).padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(dated, onCheckedChange = null)
+                        Text(stringResource(R.string.with_dates), Modifier.padding(start = 12.dp))
+                    }
+                }
+                msg?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && title.isNotBlank(), onClick = {
+                when {
+                    list != null -> run(list.id) { Repo.renameList(ctx, list.id, title.trim(), dated) }
+                    type == "note" -> { onDone(null); onNewNote(title.trim()) }  // its text comes next, in the editor
+                    else -> run(null) { Repo.newList(ctx, title.trim(), type == "dated") }
+                }
+            }) { Text(stringResource(if (list == null) R.string.create else R.string.save)) }
+        },
+        dismissButton = {
+            Row {
+                if (list != null) TextButton(enabled = !busy, onClick = { delete = true }) { Text(stringResource(R.string.delete)) }
+                TextButton(enabled = !busy, onClick = { onDone(null) }) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+    )
+}
+
 /**
- * Edits note [id] (null = new). What you type stays here until it is saved: the background refresh doesn't touch it,
+ * Edits note [id] (null = new, called [newTitle]). What you type stays here until it is saved: the background refresh doesn't touch it,
  * a failed save keeps it, and if the note was changed elsewhere meanwhile, the first save only says so.
  */
 @Composable
-fun NoteEditor(id: String?, onDone: (openId: String?) -> Unit) {
+fun NoteEditor(id: String?, newTitle: String = "", onDone: (openId: String?) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val note = remember { Repo.cached(ctx).lists.firstOrNull { it.id == id } }
-    val oldTitle = rememberSaveable { note?.title.orEmpty() }
+    val oldTitle = rememberSaveable { note?.title ?: newTitle }
     val oldText = rememberSaveable { note?.note.orEmpty() }
     var title by rememberSaveable { mutableStateOf(oldTitle) }
     var text by rememberSaveable { mutableStateOf(oldText) }
@@ -415,7 +505,7 @@ fun NoteEditor(id: String?, onDone: (openId: String?) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<String?>(null) }  // "cancel" / "delete": waiting for a yes
 
-    fun run(openAfter: String? = id, call: suspend () -> NoteResult) {
+    fun run(openAfter: String? = id, call: suspend () -> ItemResult) {
         busy = true; msg = null
         scope.launch {
             val r = call()
@@ -454,11 +544,11 @@ fun NoteEditor(id: String?, onDone: (openId: String?) -> Unit) {
     ask?.let { what ->
         AlertDialog(
             onDismissRequest = { ask = null },
-            text = { Text(if (what == "delete") stringResource(R.string.delete_note, oldTitle) else stringResource(R.string.discard_changes)) },
+            text = { Text(if (what == "delete") stringResource(R.string.delete_item, oldTitle) else stringResource(R.string.discard_changes)) },
             confirmButton = {
                 TextButton(onClick = {
                     ask = null
-                    if (what == "delete") run(openAfter = null) { Repo.deleteNote(ctx, id!!, rev) } else onDone(id)
+                    if (what == "delete") run(openAfter = null) { Repo.remove(ctx, id!!, rev) } else onDone(id)
                 }) { Text(stringResource(if (what == "delete") R.string.delete else R.string.discard)) }
             },
             dismissButton = { TextButton(onClick = { ask = null }) { Text(stringResource(R.string.keep_editing)) } },
@@ -491,9 +581,8 @@ fun SetupScreen(onDone: () -> Unit) {
                 scope.launch {
                     val u = url.trimEnd('/')
                     try {
-                        val lists = Repo.parse(Repo.request("$u/api/lists"))
-                        if (lists.isEmpty()) {
-                            msg = ctx.getString(R.string.server_no_lists)
+                        if (!Repo.request("$u/api/lists").trimStart().startsWith("[")) {
+                            msg = ctx.getString(R.string.not_listy)
                         } else {
                             Repo.setUrl(ctx, u)
                             Repo.schedule(ctx)

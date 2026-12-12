@@ -8,7 +8,9 @@ const STRINGS = {
     del: "Delete", setupHeading: "List server address",
     setupHelp: "Address of the listy-web page, e.g. <code>http://myserver:8770</code> (over Tailscale).",
     save: "Save", checking: "Checking…", edit: "Edit", cancel: "Cancel", title: "Title", noteText: "Text",
-    conflict: "This note was changed elsewhere meanwhile. Save again to replace that version with yours.",
+    list: "List", dated: "List with dates", note: "Note", withDates: "Items have dates", create: "Create",
+    really: "Really delete?", newHeading: "New",
+    conflict: "This was changed elsewhere meanwhile. Save again to replace that version with yours.",
     span: (n, u) => u === "w" ? `${n} ${n === 1 ? "week" : "weeks"}` : `${n} ${n === 1 ? "day" : "days"}`,
   },
   pl: {
@@ -18,7 +20,9 @@ const STRINGS = {
     del: "Usuń", setupHeading: "Adres serwera list",
     setupHelp: "Adres strony listy-web, np. <code>http://mojserwer:8770</code> (przez Tailscale).",
     save: "Zapisz", checking: "Sprawdzam…", edit: "Edytuj", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
-    conflict: "Ta notatka została w międzyczasie zmieniona gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
+    list: "Lista", dated: "Lista z datami", note: "Notatka", withDates: "Pozycje mają daty", create: "Utwórz",
+    really: "Na pewno usunąć?", newHeading: "Nowa",
+    conflict: "W międzyczasie zmieniono to gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
     span: (n, u) => u === "w" ? `${n} tyg.` : `${n} ${n === 1 ? "dzień" : "dni"}`,
   },
 };

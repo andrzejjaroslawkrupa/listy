@@ -49,8 +49,12 @@ li:hover .del { visibility: visible; }
 .editor textarea { flex: 1; min-height: 60px; resize: none; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px;
                    background: var(--field); color: var(--text); font: inherit; user-select: text; }
 .editor textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.editor .dates { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.editor .dates input { width: 16px; margin: 0; }
+.editor .row { display: flex; gap: 6px; }
 .editor .row button { border: 0; border-radius: 7px; padding: 5px 12px; font: inherit; cursor: pointer;
                       background: var(--accent); color: #fff; }
+.editor .row .remove { margin-left: auto; background: none; color: var(--danger); }
 .editor .row .cancel { background: var(--field); color: var(--text); }
 .editor .row button:disabled { opacity: .5; cursor: default; }
 .empty { color: var(--muted); padding: 8px; }

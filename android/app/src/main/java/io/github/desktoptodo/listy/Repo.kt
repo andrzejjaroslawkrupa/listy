@@ -63,8 +63,8 @@ data class TodoList(val id: String, val title: String, val dated: Boolean, val i
 
 data class Snapshot(val lists: List<TodoList>, val online: Boolean, val error: String? = null)
 
-/** Result of saving or deleting a note: ok, changed elsewhere (conflict), or an error message. */
-data class NoteResult(val ok: Boolean, val conflict: Boolean = false, val error: String? = null, val id: String? = null)
+/** Result of creating, changing or deleting a whole list or note: ok, changed elsewhere (conflict), or an error message. */
+data class ItemResult(val ok: Boolean, val conflict: Boolean = false, val error: String? = null, val id: String? = null)
 
 class HttpError(val code: Int, msg: String) : IOException(msg)
 
@@ -119,28 +119,37 @@ object Repo {
     }
 
     /** Creates (id == null) or overwrites a note. Refused as a conflict if the note no longer is at [rev]. */
-    suspend fun saveNote(c: Context, id: String?, title: String, text: String, rev: String?): NoteResult =
-        note(c, if (id == null) "new-note" else "$id/save", JSONObject().put("title", title).put("text", text).put("rev", rev))
+    suspend fun saveNote(c: Context, id: String?, title: String, text: String, rev: String?): ItemResult {
+        val data = JSONObject().put("title", title).put("text", text)
+        return if (id == null) item(c, "new", data.put("type", "note")) else item(c, "$id/save", data.put("rev", rev))
+    }
 
-    suspend fun deleteNote(c: Context, id: String, rev: String?): NoteResult =
-        note(c, "$id/delete", JSONObject().put("rev", rev))
+    suspend fun newList(c: Context, title: String, dated: Boolean): ItemResult =
+        item(c, "new", JSONObject().put("type", if (dated) "dated" else "list").put("title", title))
 
-    private suspend fun note(c: Context, path: String, data: JSONObject): NoteResult {
+    /** The list's id stays the same, so widgets keep showing it. */
+    suspend fun renameList(c: Context, id: String, title: String, dated: Boolean): ItemResult =
+        item(c, "$id/rename", JSONObject().put("title", title).put("dated", dated))
+
+    /** Deletes a whole list or note (the server keeps it in its .trash folder). */
+    suspend fun remove(c: Context, id: String, rev: String? = null): ItemResult =
+        item(c, "$id/remove", JSONObject().put("rev", rev))
+
+    private suspend fun item(c: Context, path: String, data: JSONObject): ItemResult {
         cached(c)
         return try {
             val body = JSONObject(request(url(c) + "/api/" + path, data.toString()))
             store(c, body.getJSONArray("lists").toString(), online = true)
-            NoteResult(true, id = body.optString("id").ifEmpty { null })
+            ItemResult(true, id = body.optString("id").ifEmpty { null })
         } catch (e: HttpError) {
             refresh(c)
             when {
-                e.code == 409 -> NoteResult(false, conflict = true)
-                // servers without notes answer 404, with notes_dir unset 400
-                path == "new-note" && e.code in listOf(400, 404) -> NoteResult(false, error = c.getString(R.string.notes_off))
-                else -> NoteResult(false, error = message(c, e))
+                e.code == 409 -> ItemResult(false, conflict = true)
+                path == "new" && e.code == 404 -> ItemResult(false, error = c.getString(R.string.server_old))
+                else -> ItemResult(false, error = message(c, e))
             }
         } catch (e: IOException) {
-            NoteResult(false, error = message(c, e))
+            ItemResult(false, error = message(c, e))
         }
     }
 

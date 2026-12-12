@@ -2,8 +2,8 @@
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0">
   <kcfgfile name=""/>
   <group name="General">
+    <!-- before 1.5: path of the list file; still read when "list" is empty -->
     <entry name="file" type="String"><default></default></entry>
-    <entry name="dated" type="Bool"><default>false</default></entry>
     <entry name="defaultWeeks" type="Int"><default>6</default></entry>
     <entry name="url" type="String"><default></default></entry>
     <entry name="list" type="String"><default></default></entry>

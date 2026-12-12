@@ -75,6 +75,9 @@ pub fn tr(key: &str) -> &'static str {
     let (en, pl) = match key {
         "setup_title" => ("Listy – server", "Listy – serwer"),
         "no_lists" => ("No lists (server unreachable?)", "Brak list (serwer niedostępny?)"),
+        "new" => ("New list or note…", "Nowa lista lub notatka…"),
+        "new_title" => ("Listy – new", "Listy – nowa"),
+        "server_old" => ("The server is too old for this: update Listy there", "Serwer jest na to za stary: zaktualizuj tam Listy"),
         "show" => ("Show lists", "Pokaż listy"),
         "lock" => ("Lock position", "Zablokuj położenie"),
         "autostart" => ("Start with Windows", "Uruchamiaj z Windows"),

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_name">Lista</string>
-    <string name="widget_description">Jedna lista do odhaczania – wybierasz którą</string>
+    <string name="widget_description">Jedna lista lub notatka – wybierasz którą</string>
     <string name="cover_widget_name">Lista (ekran zewnętrzny)</string>
-    <string name="cover_widget_description">Lista na ekranie zewnętrznym – stuknij tytuł, by zmienić listę</string>
+    <string name="cover_widget_description">Lista lub notatka na ekranie zewnętrznym – stuknij tytuł, by przejść do następnej</string>
 
     <string name="clear_done">Usuń zrobione</string>
     <string name="server_address">Adres serwera</string>
@@ -20,12 +20,17 @@
     <string name="start">Start</string>
     <string name="weeks_short">tyg.</string>
     <string name="server_help">Adres serwera Listy, np. http://mojserwer:8770 (przez Tailscale).</string>
-    <string name="server_no_lists">Serwer odpowiedział, ale bez list</string>
+    <string name="not_listy">To nie wygląda na serwer Listy</string>
     <string name="checking">Sprawdzam…</string>
     <string name="cancel">Anuluj</string>
     <string name="cover_settings">Ekran zewnętrzny</string>
     <string name="cover_settings_help">Zaznaczone listy i notatki są pokazywane na ekranie zewnętrznym, w tej kolejności. Stuknięcie tytułu widżetu przechodzi do następnej. Nowe są od razu zaznaczone.</string>
-    <string name="new_note">Nowa notatka</string>
+    <string name="new_item">Nowa</string>
+    <string name="type_list">Lista</string>
+    <string name="type_dated">Lista z datami</string>
+    <string name="with_dates">Pozycje mają daty</string>
+    <string name="create">Utwórz</string>
+    <string name="no_lists_yet">Nie ma jeszcze żadnych list – dodaj pierwszą przyciskiem u góry</string>
     <string name="note">Notatka</string>
     <string name="note_title">Tytuł</string>
     <string name="note_text">Treść</string>
@@ -35,9 +40,9 @@
     <string name="discard_changes">Odrzucić zmiany?</string>
     <string name="discard">Odrzuć</string>
     <string name="keep_editing">Wróć do edycji</string>
-    <string name="delete_note">Usunąć notatkę „%1$s”?</string>
-    <string name="note_conflict">Ta notatka została w międzyczasie zmieniona gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.</string>
-    <string name="notes_off">Notatki są wyłączone na serwerze: zaktualizuj tam Listy i ustaw notes_dir w web.json</string>
+    <string name="delete_item">Usunąć „%1$s”?</string>
+    <string name="note_conflict">W międzyczasie zmieniono to gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.</string>
+    <string name="server_old">Serwer jest na to za stary: zaktualizuj tam Listy</string>
     <string name="move_up">W górę</string>
     <string name="move_down">W dół</string>
     <string name="error_403">Serwer odrzucił adres (403): dodaj tę nazwę do allowed_hosts w web.json</string>

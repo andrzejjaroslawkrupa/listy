@@ -1,4 +1,7 @@
+import contextlib
 import datetime
+import io
+import json
 import os
 import sys
 import tempfile
@@ -56,29 +59,122 @@ class Parse(unittest.TestCase):
         self.assertEqual(texts, ["early", "late", "undated", "H", "z", "a"])
 
 
-class Cli(unittest.TestCase):
+class Header(unittest.TestCase):
+    def test_read(self):
+        self.assertEqual(todo.header(["---", "type: dated", "x-y: a b", "---", "# T"]), ({"type": "dated", "x-y": "a b"}, 4))
+        for lines in ([], ["# T"], ["---", "type: list"], ["---", "some text", "---"]):
+            self.assertEqual(todo.header(lines), ({}, 0))
+
+    def test_set_keeps_the_rest(self):
+        lines = todo.set_header(["---", "tags: a", "type: list", "---", "# T"], type="dated", order=2)
+        self.assertEqual(lines, ["---", "tags: a", "type: dated", "order: 2", "---", "# T"])
+        self.assertEqual(todo.set_header(["# T"], type="note"), ["---", "type: note", "---", "# T"])
+
+    def test_not_shown_as_items(self):
+        items = todo.parse(["---", "type: list", "---", "# T", "- [ ] a"])
+        self.assertEqual([(i["kind"], i["line"]) for i in items], [("title", 3), ("task", 4)])
+
+
+class Folder(unittest.TestCase):
     def setUp(self):
-        fd, self.path = tempfile.mkstemp(suffix=".md")
-        os.close(fd)
-        todo.save(["# T", "- [ ] one", "- [x] two"], self.path)
-        todo.PATH = self.path
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.join(self.tmp.name, "Listy")
+        os.makedirs(self.dir)
+        self.store = todo.Store({"dir": self.dir})
 
     def tearDown(self):
-        os.unlink(self.path)
+        self.tmp.cleanup()
 
-    def test_add_toggle_rm_clear(self):
-        todo.main(["add", "three"])
-        self.assertEqual(todo.load(self.path)[-1], "- [ ] three")
-        todo.main(["done", "1"])
-        self.assertEqual(todo.load(self.path)[1], "- [x] one")
-        todo.main(["rm", "3"])
-        self.assertNotIn("- [ ] three", todo.load(self.path))
-        todo.main(["clear"])
-        self.assertEqual(todo.load(self.path), ["# T"])
+    def write(self, name, text):
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
 
-    def test_line_guard(self):
-        with self.assertRaises(SystemExit):
-            todo.main(["toggle-line", "0"])  # heading, not a task
+    def read(self, name):
+        with open(os.path.join(self.dir, name), encoding="utf-8") as f:
+            return f.read()
+
+    def cli(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            todo.main(list(args), self.store)
+        return out.getvalue()
+
+    def test_type_without_header(self):
+        self.write("a.md", "# A\n- [ ] x\n")
+        self.write("b.md", "# B\ntext\n")
+        self.assertEqual([(d.id, d.kind) for d in self.store.docs()], [("a", "list"), ("b", "note")])
+
+    def test_emptied_list_stays_a_list(self):
+        self.write("a.md", "# A\n- [x] x\n")
+        self.store.api("a/clear", {})
+        self.assertEqual(self.store.get("a").kind, "list")
+
+    def test_order(self):
+        self.write("z.md", "---\ntype: list\norder: 1\n---\n# Z\n")
+        self.write("a.md", "- [ ] no order")
+        self.write("n.md", "---\ntype: note\norder: 0\n---\n# N\n")
+        _, body = self.store.api("new", {"type": "list", "title": "Next"})
+        self.assertEqual([x["id"] for x in body["lists"]], ["z", "next", "a", "n"])
+
+    def test_cli(self):
+        self.cli("new", "dated", "Nalewki", "domowe")
+        self.assertEqual(self.read("nalewki-domowe.md"), "---\ntype: dated\norder: 1\n---\n# Nalewki domowe\n")
+        self.cli("add", "one")
+        self.cli("-l", "nalewki DOMOWE", "add", "two", "words")
+        self.cli("done", "1")
+        self.assertIn("1. [x] one\n  2. [ ] two words", self.cli())
+        self.cli("rm", "2")
+        self.cli("clear")
+        self.assertNotIn("[", self.cli())
+        self.cli("-l", "nalewki-domowe", "rename", "Nalewki")
+        self.assertIn("dated  Nalewki", self.cli("lists"))
+        self.cli("-l", "Nalewki", "trash")
+        self.assertEqual(self.cli("lists"), "")
+        for bad in (["done", "1"], ["new", "thing", "x"], ["trash"], ["-l", "nope"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+                todo.main(bad, self.store)
+
+    def test_symlink_is_kept(self):
+        real = self.write("a.md", "# A\n- [ ] x\n")
+        link = os.path.join(self.tmp.name, "link.md")
+        os.symlink(real, link)
+        todo.save(["# B"], link)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(self.read("a.md"), "# B\n")
+
+
+class Migrate(unittest.TestCase):
+    def test_migrate(self):
+        with tempfile.TemporaryDirectory() as t:
+            def p(*x):
+                return os.path.join(t, *x)
+            os.makedirs(p("notes", ".trash"))
+            for name, text in {"todo.md": "# Todo\n- [ ] a\n", "brew.md": "# Brew\n- [ ] b @10.10.2026+6w\n",
+                               "notes/n.md": "# N\n\n- [ ] text\n", "notes/todo.md": "x", "notes/.trash/old.md": "o"}.items():
+                with open(p(name), "w") as f:
+                    f.write(text)
+            cfg = {"port": 1, "dir": p("Listy"), "lists": {"todo": p("todo.md"), "brew": p("brew.md"), "gone": p("no.md")},
+                   "dated": ["brew"], "notes_dir": p("notes")}
+            with open(p("web.json"), "w") as f:
+                json.dump(cfg, f)
+            before = [(d["id"], d["dated"], [i["raw"] for i in d["items"]]) for d in todo.Store(cfg).snapshot()]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                todo.migrate(p("web.json"))
+                todo.migrate(p("web.json"))
+            self.assertIn("nothing to migrate", out.getvalue())
+            new = todo.read_config(p("web.json"))
+            self.assertEqual(new, {"port": 1, "dir": p("Listy")})
+            docs = todo.Store(new).docs()
+            self.assertEqual([(d.id, d.kind, d.order) for d in docs],
+                             [("todo", "list", 1), ("brew", "dated", 2), ("n", "note", 3), ("todo-2", "note", 4)])
+            after = [(d["id"], d["dated"], [i["raw"] for i in d["items"]]) for d in todo.Store(new).snapshot()[:2]]
+            self.assertEqual(after, before)
+            self.assertEqual(docs[2].text, "- [ ] text")
+            self.assertEqual(os.path.realpath(p("todo.md")), os.path.realpath(p("Listy", "todo.md")))
+            self.assertEqual(os.listdir(p("Listy", ".trash")), ["old.md"])
+            self.assertFalse(os.path.exists(p("notes")))
 
 
 if __name__ == "__main__":

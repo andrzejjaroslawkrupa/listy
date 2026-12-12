@@ -19,9 +19,7 @@ class Web(unittest.TestCase):
         cls.dir = tempfile.TemporaryDirectory()
         cfg = os.path.join(cls.dir.name, "web.json")
         with open(cfg, "w") as f:
-            json.dump({"lists": {k: os.path.join(cls.dir.name, f"{k}.md") for k in ("todo", "reminders")},
-                       "dated": ["reminders"], "allowed_hosts": ["myserver"],
-                       "notes_dir": os.path.join(cls.dir.name, "notes")}, f)
+            json.dump({"dir": os.path.join(cls.dir.name, "Listy"), "allowed_hosts": ["myserver"]}, f)
         web.load_config(cfg)
         cls.srv = web.Server(("127.0.0.1", 0), web.Handler)
         cls.port = cls.srv.server_address[1]
@@ -33,9 +31,17 @@ class Web(unittest.TestCase):
         cls.dir.cleanup()
 
     def setUp(self):
-        web.todo.save(["# Personal", "- [ ] one"], web.LISTS["todo"])
-        web.todo.save(["# Reminders", "- [ ] Water filter @10.10.2026+6w"], web.LISTS["reminders"])
-        shutil.rmtree(web.NOTES_DIR, ignore_errors=True)
+        shutil.rmtree(web.STORE.dir, ignore_errors=True)
+        os.makedirs(web.STORE.dir)
+        self.write("todo.md", "---\ntype: list\norder: 1\n---\n# Personal\n- [ ] one\n")
+        self.write("reminders.md", "---\ntype: dated\norder: 2\n---\n# Reminders\n- [ ] Water filter @10.10.2026+6w\n")
+
+    def write(self, name, text):
+        with open(os.path.join(web.STORE.dir, name), "wb") as f:
+            f.write(text if isinstance(text, bytes) else text.encode())
+
+    def lines(self, did="todo"):
+        return web.STORE.get(did).lines
 
     def req(self, method, path, body=None, headers=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -72,18 +78,18 @@ class Web(unittest.TestCase):
     def test_add_unique_toggle_delete(self):
         self.assertEqual(self.post("/api/todo/add", {"text": "two"})[0], 200)
         self.post("/api/todo/add", {"text": "TWO", "unique": True})
-        self.assertEqual(web.todo.load(web.LISTS["todo"]).count("- [ ] two"), 1)
-        self.assertEqual(self.post("/api/todo/toggle", {"line": 1, "text": "one"})[0], 200)
-        self.assertEqual(web.todo.load(web.LISTS["todo"])[1], "- [x] one")
-        self.assertEqual(self.post("/api/todo/delete", {"line": 1, "text": "one"})[0], 200)
-        self.assertNotIn("- [x] one", web.todo.load(web.LISTS["todo"]))
+        self.assertEqual(self.lines().count("- [ ] two"), 1)
+        self.assertEqual(self.post("/api/todo/toggle", {"line": 5, "text": "one"})[0], 200)
+        self.assertEqual(self.lines()[5], "- [x] one")
+        self.assertEqual(self.post("/api/todo/delete", {"line": 5, "text": "one"})[0], 200)
+        self.assertNotIn("- [x] one", self.lines())
 
     def test_stale_line_conflict(self):
-        self.assertEqual(self.post("/api/todo/toggle", {"line": 1, "text": "other"})[0], 409)
+        self.assertEqual(self.post("/api/todo/toggle", {"line": 5, "text": "other"})[0], 409)
 
     def test_edit(self):
-        self.post("/api/todo/edit", {"line": 1, "text": "one", "new": "uno"})
-        self.assertEqual(web.todo.load(web.LISTS["todo"])[1], "- [ ] uno")
+        self.post("/api/todo/edit", {"line": 5, "text": "one", "new": "uno"})
+        self.assertEqual(self.lines()[5], "- [ ] uno")
 
     def test_unknown_list(self):
         self.assertEqual(self.post("/api/nope/add", {"text": "x"})[0], 404)
@@ -99,7 +105,7 @@ class Web(unittest.TestCase):
     def test_note_round_trip(self):
         text = "Zażółć gęślą jaźń\n\n  indented\n# not a title\n- [ ] not a task @10.10.2026"
         nid = self.new("Łódź trip", text)
-        self.assertEqual(nid, "note-lodz-trip")
+        self.assertEqual(nid, "lodz-trip")
         n = self.note(nid)
         self.assertEqual((n["type"], n["title"], n["text"]), ("note", "Łódź trip", text))
         self.assertEqual({i["kind"] for i in n["items"]}, {"text"})  # what clients without notes support show
@@ -118,26 +124,39 @@ class Web(unittest.TestCase):
         self.assertEqual(self.post(f"/api/{a}/delete", {"rev": self.note(a)["rev"]})[0], 200)
         self.assertIsNone(self.note(a))
         self.assertEqual(self.note(b)["text"], "two")
-        self.assertEqual(len(os.listdir(os.path.join(web.NOTES_DIR, ".trash"))), 1)
+        self.assertEqual(len(os.listdir(os.path.join(web.STORE.dir, ".trash"))), 1)
 
     def test_note_files_added_by_hand(self):
-        os.makedirs(web.NOTES_DIR)
         for name, data in {"My file.txt": b"a\r\nb", "bad.md": b"\xff\xfe\x00", "x.jpg": b"", ".hidden.md": b"x"}.items():
-            with open(os.path.join(web.NOTES_DIR, name), "wb") as f:
-                f.write(data)
+            self.write(name, data)
         found = [x for x in json.loads(self.req("GET", "/api/lists")[1]) if x["type"] == "note"]
         self.assertEqual([(x["title"], x["text"]) for x in found], [("My file", "a\nb")])
-        self.assertRegex(found[0]["id"], r"^note-[a-z0-9-]+$")
+        self.assertRegex(found[0]["id"], r"^my-file-[0-9a-f]{6}$")
         self.assertEqual(self.post(f"/api/{found[0]['id']}/save", {"title": "My file", "text": "c"})[0], 200)
 
     def test_note_bad_requests(self):
         nid = self.new("N", "text")
         self.assertEqual(self.post(f"/api/{nid}/add", {"text": "x"})[0], 400)
         self.assertEqual(self.post("/api/new-note", {"title": "  "})[0], 400)
-        self.assertEqual(self.post("/api/note-../save", {"text": "x"})[0], 404)
+        self.assertEqual(self.post("/api/new", {"type": "x", "title": "y"})[0], 400)
+        self.assertEqual(self.post("/api/../save", {"text": "x"})[0], 404)
         self.assertEqual(self.req("POST", "/api/new-note", {"title": "x"})[0], 403)
         self.assertEqual(self.post("/api/new-note", {"title": "big", "text": "x" * 20000})[0], 200)
         self.assertEqual(self.note(nid)["text"], "text")
+
+    def test_new_rename_remove_list(self):
+        code, data = self.post("/api/new", {"type": "dated", "title": " Zakupy\n na święta "})
+        body = json.loads(data)
+        self.assertEqual((code, body["id"]), (200, "zakupy-na-swieta"))
+        x = self.note("zakupy-na-swieta")
+        self.assertEqual((x["title"], x["type"], x["dated"], x["items"]), ("Zakupy na święta", "list", True, []))
+        self.assertEqual([y["id"] for y in body["lists"]], ["todo", "reminders", "zakupy-na-swieta"])
+        self.assertEqual(self.post("/api/zakupy-na-swieta/rename", {"title": "Zakupy", "dated": False})[0], 200)
+        x = self.note("zakupy-na-swieta")  # the id (= file name) stays, so widgets keep showing it
+        self.assertEqual((x["title"], x["dated"]), ("Zakupy", False))
+        self.assertEqual(self.post("/api/zakupy-na-swieta/remove", {})[0], 200)
+        self.assertIsNone(self.note("zakupy-na-swieta"))
+        self.assertEqual(self.post("/api/zakupy-na-swieta/add", {"text": "x"})[0], 404)
 
 
 if __name__ == "__main__":

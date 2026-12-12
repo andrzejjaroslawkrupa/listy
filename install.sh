@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the todo web page as a systemd service running as the user who calls sudo.
+# Installs the Listy web page as a systemd service running as the user who calls sudo.
 # Set the address first in ~/.config/listy/web.json (see listy-web.py), then: sudo ./install.sh
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
@@ -16,6 +16,11 @@ if [ -f /etc/systemd/system/todo-web.service ]; then
   systemctl disable --now todo-web.service || true
   rm -f /etc/systemd/system/todo-web.service
 fi
+
+# older versions named each list in web.json: move those files into the one folder (links stay at the old places).
+# The service is stopped meanwhile so nothing writes to the files.
+systemctl stop listy-web.service 2>/dev/null || true
+sudo -u "$USER_NAME" env HOME="$USER_HOME" LISTY_CONFIG="$CONFIG" python3 "$DIR/listy.py" migrate
 
 sed -e "s|@USER@|$USER_NAME|g" -e "s|@DIR@|$DIR|g" -e "s|@HOME@|$USER_HOME|g" \
   "$DIR/listy-web.service" > /etc/systemd/system/listy-web.service

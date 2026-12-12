@@ -74,6 +74,10 @@
                             background: var(--card); color: var(--text); cursor: pointer; }
   .edit .row .save { background: var(--accent); border-color: var(--accent); color: #fff; }
   .edit .row .delete { margin-left: auto; color: var(--danger); }
+  .edit .types { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
+  .edit label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .edit .dates { margin-top: 10px; }
+  .edit input[type=radio], .edit input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
   .new { text-align: center; padding: 0 16px 60px; }
   .empty { color: var(--muted); padding: 8px; }
   #status { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--danger);
@@ -82,7 +86,7 @@
 </head>
 <body>
 <main id="lists"></main>
-<div class="new"><button id="new"></button></div>
+<div class="new"><p class="empty" id="none" hidden></p><button id="new"></button></div>
 <div id="status"></div>
 <script>
 // UI text: English unless the browser prefers a language listed here. To add one, copy the "en" block.
@@ -90,17 +94,19 @@ const STRINGS = {
   en: {
     noServer: "Can't reach the server", clearDone: "Clear done", name: "Name", addEnter: "Add and press Enter",
     start: "Start", weeksShort: "wk", add: "Add", nothing: "Nothing to do", del: "Delete",
-    newNote: "New note", edit: "Edit", save: "Save", cancel: "Cancel", title: "Title", noteText: "Text",
-    conflict: "This note was changed elsewhere meanwhile. Save again to replace that version with yours.",
-    confirmDel: t => `Delete the note "${t}"?`, confirmCancel: "Discard your changes?",
+    newItem: "New", list: "List", dated: "List with dates", note: "Note", withDates: "Items have dates",
+    create: "Create", none: "No lists yet", edit: "Edit", save: "Save", cancel: "Cancel", title: "Title", noteText: "Text",
+    conflict: "This was changed elsewhere meanwhile. Save again to replace that version with yours.",
+    confirmDel: t => `Delete "${t}"?`, confirmCancel: "Discard your changes?",
     span: (n, u) => u === "w" ? `${n} ${n === 1 ? "week" : "weeks"}` : `${n} ${n === 1 ? "day" : "days"}`,
   },
   pl: {
     noServer: "Brak połączenia z serwerem", clearDone: "Usuń zrobione", name: "Nazwa", addEnter: "Dodaj i naciśnij Enter",
     start: "Start", weeksShort: "tyg.", add: "Dodaj", nothing: "Nic do zrobienia", del: "Usuń",
-    newNote: "Nowa notatka", edit: "Edytuj", save: "Zapisz", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
-    conflict: "Ta notatka została w międzyczasie zmieniona gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
-    confirmDel: t => `Usunąć notatkę „${t}”?`, confirmCancel: "Odrzucić zmiany?",
+    newItem: "Nowa", list: "Lista", dated: "Lista z datami", note: "Notatka", withDates: "Pozycje mają daty",
+    create: "Utwórz", none: "Nie ma jeszcze żadnych list", edit: "Edytuj", save: "Zapisz", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
+    conflict: "W międzyczasie zmieniono to gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
+    confirmDel: t => `Usunąć „${t}”?`, confirmCancel: "Odrzucić zmiany?",
     span: (n, u) => u === "w" ? `${n} tyg.` : `${n} ${n === 1 ? "dzień" : "dni"}`,
   },
 };
@@ -116,6 +122,8 @@ const fromText = it => it.start ? `${dmy(it.start)} + ${T.span(it.spanN, it.span
 
 const main = document.getElementById("lists");
 const statusEl = document.getElementById("status");
+const emptyEl = document.getElementById("none");
+emptyEl.textContent = T.none;
 const cards = {};
 let lastJson = "";
 
@@ -136,19 +144,31 @@ async function post(list, action, body) {
   } catch (e) { showError(T.noServer); }
 }
 
-// Editor for a note (list = the note as it was when editing started) or for a new one (list = null).
-// Polling never touches it; a save made on top of someone else's change is refused once (409).
-function editor(list, done) {
+// Form for a new list or note (item = null: asks for the type), or for changing one: a note's title and text,
+// a list's title and whether its items have dates. Polling never touches what is typed here; a save made on
+// top of someone else's change is refused once (409).
+function editor(item, done) {
   const el = document.createElement("div");
   el.className = "edit";
-  el.innerHTML = `<form style="padding:0"><input class="title" autocomplete="off"><textarea></textarea>
-    <div class="msg"></div><div class="row"><button class="save">${T.save}</button>
+  const isNote = item && item.type === "note";
+  const types = ["list", "dated", "note"].map(t =>
+    `<label><input type="radio" name="type" value="${t}" ${t === "list" ? "checked" : ""}>${T[t]}</label>`).join("");
+  el.innerHTML = `<form style="padding:0">${item ? "" : `<div class="types">${types}</div>`}
+    <input class="title" autocomplete="off"><textarea></textarea>
+    ${item && !isNote ? `<label class="dates"><input type="checkbox">${T.withDates}</label>` : ""}
+    <div class="msg"></div><div class="row"><button class="save">${item ? T.save : T.create}</button>
     <button type="button" class="cancel">${T.cancel}</button>
-    ${list ? `<button type="button" class="delete">${T.del}</button>` : ""}</div></form>`;
-  const title = el.querySelector(".title"), text = el.querySelector("textarea"), msg = el.querySelector(".msg");
+    ${item ? `<button type="button" class="delete">${T.del}</button>` : ""}</div></form>`;
+  const form = el.querySelector("form"), title = el.querySelector(".title"), text = el.querySelector("textarea");
+  const msg = el.querySelector(".msg"), dates = el.querySelector(".dates input");
   title.placeholder = T.title; text.placeholder = T.noteText;
-  title.value = list ? list.title : ""; text.value = list ? list.text : "";
-  let rev = list ? list.rev : undefined;
+  const oldTitle = item ? item.title : "", oldText = isNote ? item.text : "";
+  title.value = oldTitle; text.value = oldText;
+  if (dates) dates.checked = item.dated;
+  const showText = () => { text.hidden = !(isNote || (!item && form.type.value === "note")); };
+  showText();
+  form.onchange = showText;
+  let rev = isNote ? item.rev : undefined;  // items of a list may change while it is renamed: no conflict
   const send = async (path, body) => {
     const buttons = el.querySelectorAll("button");
     buttons.forEach(b => { b.disabled = true; });
@@ -157,29 +177,30 @@ function editor(list, done) {
                                    body: JSON.stringify(body)});
       const d = await r.json();
       if (r.ok) { done(); render(d.lists); return; }
-      if (r.status === 409) rev = d.lists.find(l => l.id === list.id)?.rev;  // saving again replaces that version
+      if (r.status === 409) rev = d.lists.find(l => l.id === item.id)?.rev;  // saving again replaces that version
       msg.textContent = r.status === 409 ? T.conflict : d.error;
     } catch (e) { msg.textContent = T.noServer; }
     buttons.forEach(b => { b.disabled = false; });
   };
-  el.querySelector("form").onsubmit = e => {
+  form.onsubmit = e => {
     e.preventDefault();
     if (!title.value.trim()) { title.focus(); return; }
-    send(list ? `/api/${list.id}/save` : "/api/new-note", {title: title.value, text: text.value, rev});
+    if (!item) send("/api/new", {type: form.type.value, title: title.value, text: text.value});
+    else if (isNote) send(`/api/${item.id}/save`, {title: title.value, text: text.value, rev});
+    else send(`/api/${item.id}/rename`, {title: title.value, dated: dates.checked});
   };
   el.querySelector(".cancel").onclick = () => {
-    const changed = title.value !== (list ? list.title : "") || text.value !== (list ? list.text : "");
-    if (!changed || confirm(T.confirmCancel)) done();
+    if ((title.value === oldTitle && text.value === oldText) || confirm(T.confirmCancel)) done();
   };
-  if (list) el.querySelector(".delete").onclick = () => {
-    if (confirm(T.confirmDel(list.title))) send(`/api/${list.id}/delete`, {rev});
+  if (item) el.querySelector(".delete").onclick = () => {
+    if (confirm(T.confirmDel(item.title))) send(`/api/${item.id}/remove`, {rev});
   };
-  setTimeout(() => (list ? text : title).focus());
+  setTimeout(() => (isNote ? text : title).focus());
   return el;
 }
 
 const newButton = document.getElementById("new");
-newButton.textContent = "+ " + T.newNote;
+newButton.textContent = "+ " + T.newItem;
 newButton.onclick = () => {
   const el = document.createElement("section");
   el.className = "card";
@@ -189,32 +210,41 @@ newButton.onclick = () => {
   el.scrollIntoView({block: "nearest"});
 };
 
-function noteCard(list) {
-  const el = document.createElement("section");
-  el.className = "card";
-  el.innerHTML = `<header><h2></h2><button class="icon">${T.edit}</button></header><div class="notetext"></div>`;
-  el.querySelector("button").onclick = () => {
-    const ed = editor(el.note, () => { ed.remove(); el.editing = false; lastJson = ""; for (const c of el.children) c.hidden = false; });
-    for (const c of el.children) c.hidden = true;
+// the card's Edit button swaps its content for the form
+function editable(el) {
+  el.querySelector(".editbtn").onclick = () => {
+    const hidden = [...el.children].filter(c => !c.hidden);
+    const ed = editor(el.item, () => { ed.remove(); el.editing = false; lastJson = ""; for (const c of hidden) c.hidden = false; });
+    for (const c of hidden) c.hidden = true;
     el.editing = true;
     el.append(ed);
   };
+}
+
+function noteCard(list) {
+  const el = document.createElement("section");
+  el.className = "card";
+  el.innerHTML = `<header><h2></h2><button class="icon editbtn">${T.edit}</button></header><div class="notetext"></div>`;
+  editable(el);
   main.appendChild(el);
   return cards[list.id] = el;
 }
 
 function renderNote(list) {
   const el = cards[list.id] || noteCard(list);
-  el.note = list;
+  el.item = list;
   el.querySelector("h2").textContent = list.title;
   el.querySelector(".notetext").textContent = list.text;
 }
 
 function card(list) {
-  if (cards[list.id]) return cards[list.id];
+  const old = cards[list.id];
+  if (old && (old.editing || old.item.dated === list.dated)) return old;
+  if (old) old.remove();  // the add form changes with "items have dates"
   const el = document.createElement("section");
   el.className = "card";
-  el.innerHTML = `<header><h2></h2><button class="icon clear" title="${T.clearDone}">${T.clearDone}</button></header>
+  el.innerHTML = `<header><h2></h2><button class="icon clear" title="${T.clearDone}">${T.clearDone}</button>
+    <button class="icon editbtn">${T.edit}</button></header>
     <ul></ul><form><input class="name" placeholder="${list.dated ? T.name : T.addEnter}" autocomplete="off">
     ${list.dated ? `<div class="when">${T.start} <input type="date" class="start" required> +
       <input type="number" class="weeks" min="0" max="104" value="6"> ${T.weeksShort} <button>${T.add}</button></div>` : ""}</form>`;
@@ -237,6 +267,7 @@ function card(list) {
     post(list.id, "add", {text});
     inp.value = "";
   };
+  editable(el);
   main.appendChild(el);
   return cards[list.id] = el;
 }
@@ -248,9 +279,11 @@ function render(lists) {
   for (const id of Object.keys(cards)) {  // deleted notes; one being edited stays until that is finished
     if (!cards[id].editing && !lists.some(l => l.id === id)) { cards[id].remove(); delete cards[id]; }
   }
+  emptyEl.hidden = lists.length > 0;
   for (const list of lists) {
     if (list.type === "note") { renderNote(list); continue; }
     const el = card(list);
+    el.item = list;
     const open = list.items.filter(i => i.kind === "task" && !i.done).length;
     const h = el.querySelector("h2");
     h.textContent = list.title;
@@ -296,6 +329,9 @@ function render(lists) {
       ul.appendChild(li);
     }
   }
+  lists.forEach((l, i) => {  // same order as on the server; a form for a new one stays last
+    if (main.children[i] !== cards[l.id]) main.insertBefore(cards[l.id], main.children[i] || null);
+  });
 }
 
 async function refresh() {

@@ -1,18 +1,37 @@
 #!/usr/bin/env python3
-"""Listy command line: a todo list stored in ~/todo.md (markdown checkboxes).
+"""Listy: todo lists and plain text notes, one Markdown file each, all in one folder (~/Listy).
 
-  listy                 print the list
-  listy add TEXT...     add an item
-  listy done N|toggle N toggle item N (number from the list)
-  listy rm N            delete item N
-  listy clear           remove all done items
-  listy json            machine output for the Plasma widget
-  listy -l NAME ...     use ~/NAME.md instead (e.g. -l shopping)
+  listy lists                       all lists and notes
+  listy [-l NAME]                   print a list or note (NAME = id or title; default: the first list)
+  listy [-l NAME] add TEXT...       add an item
+  listy [-l NAME] done N            toggle item N (number from the list)
+  listy [-l NAME] rm N              delete item N
+  listy [-l NAME] clear             remove all done items
+  listy new list|dated|note TITLE   new list, list with dates, or note
+  listy -l NAME rename TITLE        rename a list or note
+  listy -l NAME trash               move a whole list or note to the folder's .trash
+  listy -l NAME path                print where the file is
+  listy migrate                     move lists named in an older web.json into the folder
+  listy api lists | api PATH JSON   same answers as the web API (used by the Plasma widget)
+
+Every file starts with a small header that says what it is, then its title:
+
+  ---
+  type: list        (or: dated = list with dates, note)
+  order: 1          (position among the others; optional)
+  ---
+  # Shopping
+  - [ ] milk
+
+Without a header, a file with checkboxes is a list and any other file is a note. The folder is "dir" in
+~/.config/listy/web.json ($LISTY_CONFIG), or $LISTY_DIR.
 """
-import datetime, json, os, re, sys
+import contextlib, datetime, fcntl, hashlib, json, os, re, sys, time, unicodedata
 
-PATH = os.path.expanduser(os.environ.get("LISTY_FILE", "~/todo.md"))
+CONFIG = os.path.expanduser(os.environ.get("LISTY_CONFIG", "~/.config/listy/web.json"))
+TYPES = ("list", "dated", "note")
 TASK = re.compile(r"^(\s*)[-*] \[( |x|X)\] ?(.*)$")
+META = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*$")
 # optional date at the end of an item: @2026-11-21, @21.11.2026, @21.11.26, plus an offset +6w / +6t (tygodnie) / +10d
 DATE = re.compile(r"\s+@(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\.\d{1,2}\.\d{2}(?:\d{2})?)(?:\s*\+\s*(\d+)\s*([wWtTdD]))?\s*$")
 
@@ -50,25 +69,290 @@ def due_info(text, today=None):
         info["span"] = span
     return text[:m.start()].rstrip(), info
 
-def load(path=None):
-    path = path or PATH
-    if not os.path.exists(path):
-        return ["# Todo", ""]
-    with open(path, encoding="utf-8") as f:
-        return f.read().splitlines()
 
-def save(lines, path=None):
-    path = path or PATH
+# --- files ---
+
+def split(text):
+    """Lines of a file (not splitlines(), which also breaks at rare characters that belong to the text)."""
+    return text.replace("\r\n", "\n").rstrip("\n").split("\n") if text.strip("\r\n") else []
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return split(f.read())
+
+
+def save(lines, path):
+    path = os.path.realpath(path)  # keep symlinks: write the file they point to
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines).rstrip("\n") + "\n")
     os.replace(tmp, path)
 
+
+def header(lines):
+    """(settings from the header, number of header lines)."""
+    if not lines or lines[0].strip() != "---":
+        return {}, 0
+    meta = {}
+    for n, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            return meta, n + 1
+        m = META.match(line)
+        if line.strip() and not m:
+            break
+        if m:
+            meta[m.group(1).lower()] = m.group(2)
+    return {}, 0  # never closed, or something else between the lines: just text that starts with ---
+
+
+def set_header(lines, **values):
+    """Lines with these header values set; the header's other lines stay as they are."""
+    _, n = header(lines)
+    head = lines[1:n - 1] if n else []
+    for key, value in values.items():
+        at = next((i for i, line in enumerate(head) if (m := META.match(line)) and m.group(1).lower() == key), None)
+        if at is None:
+            head = [*head, f"{key}: {value}"]
+        else:
+            head = [*head[:at], f"{key}: {value}", *head[at + 1:]]
+    return ["---", *head, "---", *lines[n:]]
+
+
+def one_line(text):
+    return " ".join(str(text or "").split())
+
+
+class Doc:
+    """One file: a list or a note."""
+    def __init__(self, did, path, kind=None):
+        self.id, self.path = did, path
+        with open(path, "rb") as f:
+            raw = f.read()
+        self.rev = hashlib.sha1(raw).hexdigest()[:16]  # changes with every change of the file
+        self.lines = split(raw.decode("utf-8"))
+        self.meta, self.start = header(self.lines)
+        self.kind = self.meta.get("type") or kind or ("list" if any(map(TASK.match, self.lines)) else "note")
+        if self.kind not in TYPES:
+            self.kind = "note"
+        self.order = int(self.meta["order"]) if self.meta.get("order", "").isdigit() else None
+        first = self.lines[self.start] if self.start < len(self.lines) else ""
+        self.titled = first.startswith("# ") and bool(first[2:].strip())
+        self.title = first[2:].strip() if self.titled else os.path.splitext(os.path.basename(path))[0]
+
+    @property
+    def is_note(self):
+        return self.kind == "note"
+
+    @property
+    def text(self):
+        """A note's text: everything below the title."""
+        body = self.lines[self.start + self.titled:]
+        if self.titled and body and not body[0].strip():
+            body = body[1:]
+        return "\n".join(body).rstrip()
+
+    def json(self):
+        out = {"id": self.id, "title": self.title, "type": "note" if self.is_note else "list",
+               "dated": self.kind == "dated", "rev": self.rev}
+        if self.is_note:
+            # items: the same text line by line, for clients older than notes
+            out["items"] = [{"line": n, "kind": "text", "text": x.strip()}
+                            for n, x in enumerate(self.text.split("\n")) if x.strip()]
+            out["text"] = self.text
+        else:
+            out["items"] = [i for i in parse(self.lines) if i["kind"] != "title"]
+        return out
+
+    def retitle(self, title):
+        self.lines[self.start:self.start + self.titled] = [f"# {title}"]
+        self.title, self.titled = title, True
+
+
+def slug(title):
+    t = unicodedata.normalize("NFKD", title.replace("ł", "l").replace("Ł", "L")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:50].strip("-")
+
+
+def file_id(name):
+    """File name -> id that is safe in URLs (names that aren't already get a short hash to stay unique)."""
+    stem, ext = os.path.splitext(name)
+    if ext == ".md" and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", stem):
+        return stem
+    return f"{slug(stem) or 'x'}-{hashlib.sha1(name.encode()).hexdigest()[:6]}"
+
+
+class Store:
+    """All lists and notes: the files in the folder, plus single files from an older config's "lists"."""
+    def __init__(self, cfg=None):
+        cfg = cfg or {}
+        self.dir = os.path.expanduser(os.environ.get("LISTY_DIR") or cfg.get("dir") or "~/Listy")
+        self.extra = {k: os.path.expanduser(v) for k, v in (cfg.get("lists") or {}).items()}
+        self.extra_dated = set(cfg.get("dated") or [])
+
+    @contextlib.contextmanager
+    def lock(self):
+        """One change at a time, also between the web server, the widget and the command line."""
+        os.makedirs(self.dir, exist_ok=True)
+        with open(os.path.join(self.dir, ".lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
+    def docs(self):
+        """Lists first, then notes; by "order", those without one by title. Unreadable files are left out."""
+        found = [(k, p, "dated" if k in self.extra_dated else "list") for k, p in self.extra.items()]
+        if os.path.isdir(self.dir):
+            found += [(file_id(n), os.path.join(self.dir, n), None) for n in sorted(os.listdir(self.dir))
+                      if n.endswith((".md", ".txt")) and not n.startswith(".")]
+        out, seen = [], set()
+        for did, path, kind in found:
+            real = os.path.realpath(path)
+            if did in seen or real in seen or not os.path.isfile(path):
+                continue
+            try:
+                out.append(Doc(did, path, kind))
+            except (OSError, UnicodeDecodeError):
+                continue
+            seen |= {did, real}
+        pos = {k: n for n, k in enumerate(self.extra)}
+        return sorted(out, key=lambda d: (d.is_note, d.order if d.order is not None else pos.get(d.id, 10**6),
+                                          d.title.casefold(), d.id))
+
+    def get(self, did):
+        return next((d for d in self.docs() if d.id == did), None)
+
+    def find(self, name):
+        """By id, else by title."""
+        docs = self.docs()
+        return next((d for d in docs if d.id == name), None) or \
+            next((d for d in docs if d.title.casefold() == name.casefold()), None)
+
+    def snapshot(self):
+        return [d.json() for d in self.docs()]
+
+    def new(self, data):
+        """{type, title, text}; returns (error, id)."""
+        kind, title = data.get("type") or "list", one_line(data.get("title"))
+        if kind not in TYPES:
+            return "bad type", None
+        if not title:
+            return "empty", None
+        os.makedirs(self.dir, exist_ok=True)
+        docs = self.docs()
+        base, n = slug(title) or kind, 1
+        did = base
+        while did in {d.id for d in docs} or os.path.exists(os.path.join(self.dir, f"{did}.md")):
+            n += 1
+            did = f"{base}-{n}"
+        order = max([d.order or 0 for d in docs] + [len(docs) if self.extra else 0]) + 1
+        text = str(data.get("text") or "").rstrip() if kind == "note" else ""
+        save(["---", f"type: {kind}", f"order: {order}", "---", f"# {title}", "", *split(text)],
+             os.path.join(self.dir, f"{did}.md"))
+        return None, did
+
+    def trash(self, doc):
+        """Kept in .trash, never really deleted."""
+        folder = os.path.join(self.dir, ".trash")
+        os.makedirs(folder, exist_ok=True)
+        name = f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}-{os.path.basename(doc.path)}"
+        real = os.path.realpath(doc.path)
+        shutil_move(real, os.path.join(folder, name))
+        if os.path.islink(doc.path):
+            os.unlink(doc.path)
+
+    def act(self, doc, action, data):
+        """Runs a web API action; returns None or an error ("changed" = the file isn't what the caller saw)."""
+        if data.get("rev") and data["rev"] != doc.rev:
+            return "changed"
+        if action == "remove" or (doc.is_note and action == "delete"):
+            return self.trash(doc)
+        if action == "rename":  # {title, dated}: lists can also switch between with and without dates
+            doc.retitle(one_line(data.get("title")) or doc.title)
+            lines = doc.lines
+            if not doc.is_note and "dated" in data:
+                lines = set_header(lines, type="dated" if data["dated"] else "list")
+            elif "type" not in doc.meta:
+                lines = set_header(lines, type=doc.kind)
+            return save(lines, doc.path)
+        if doc.is_note:
+            if action != "save":
+                return "bad action"
+            doc.retitle(one_line(data.get("title")) or doc.title)
+            lines = [*doc.lines[:doc.start + 1], "", *split(str(data.get("text") or "").rstrip())]
+            return save(lines if "type" in doc.meta else set_header(lines, type="note"), doc.path)
+        lines = doc.lines
+        err = edit(lines, action, data)
+        if err:
+            return None if err == "nothing" else err
+        if "type" not in doc.meta and not any(map(TASK.match, lines)):
+            lines = set_header(lines, type=doc.kind)  # without checkboxes it would now look like a note
+        return save(lines, doc.path)
+
+    def api(self, path, data=None):
+        """(HTTP status, answer) for "lists", "new" or "<id>/<action>": the web API, also used by the widget."""
+        if path == "lists" and data is None:
+            return 200, self.snapshot()
+        data, extra = data or {}, {}
+        with self.lock():
+            did, _, action = path.partition("/")
+            if path in ("new", "new-note"):
+                err, extra["id"] = self.new({**data, "type": "note"} if path == "new-note" else data)
+            elif action and (doc := self.get(did)):
+                err = self.act(doc, action, data)
+            else:
+                return 404, {"error": "not found", "lists": self.snapshot()}
+            return 409 if err == "changed" else 400 if err else 200, {"error": err, "lists": self.snapshot(), **extra}
+
+
+def shutil_move(src, dst):
+    import shutil  # rarely needed
+    shutil.move(src, dst)
+
+
+def edit(lines, action, data):
+    """Changes a list's lines in place. The file may have changed since the caller read it, so actions on
+    an item only go ahead if that line still is the item."""
+    if action == "add":
+        text = one_line(data.get("text"))
+        if not text:
+            return "empty"
+        if data.get("unique"):  # e.g. Home Assistant: don't add a second copy while one is still open
+            for _, _, done, t in tasks(lines):
+                if not done and due_info(t)[0].strip().lower() == text.lower():
+                    return "nothing"
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines.append(f"- [ ] {text}")
+    elif action in ("edit", "toggle", "delete"):
+        i = int(data.get("line", -1))
+        m = TASK.match(lines[i]) if 0 <= i < len(lines) else None
+        if not m or m.group(3) != data.get("text"):
+            return "changed"
+        if action == "delete":
+            del lines[i]
+        elif action == "toggle":
+            lines[i] = f"{m.group(1)}- [{' ' if m.group(2) != ' ' else 'x'}] {m.group(3)}"
+        else:  # rename: {line, text: current raw text, new: new raw text}
+            new = one_line(data.get("new"))
+            if not new:
+                return "empty"
+            lines[i] = f"{m.group(1)}- [{m.group(2)}] {new}"
+    elif action == "clear":
+        done = {t[0] for t in tasks(lines) if t[2]}
+        lines[:] = [x for n, x in enumerate(lines) if n not in done]
+    else:
+        return "bad action"
+    return None
+
+
 def parse(lines):
-    """Items for the widget / web page."""
+    """A list's items for the clients; "line" is the line number in the file."""
     items = []
+    start = header(lines)[1]
     for i, l in enumerate(lines):
         m = TASK.match(l)
+        if i < start:
+            continue
         if m:
             text, info = due_info(m.group(3))
             item = {"line": i, "kind": "task", "done": m.group(2) != " ", "text": text, "raw": m.group(3)}
@@ -76,7 +360,7 @@ def parse(lines):
                 item.update(info)
             items.append(item)
         elif l.startswith("#"):
-            kind = "title" if i == 0 and l.startswith("# ") else "heading"
+            kind = "title" if i == start and l.startswith("# ") else "heading"
             items.append({"line": i, "kind": kind, "text": l.lstrip("#").strip()})
         elif l.strip():
             items.append({"line": i, "kind": "text", "text": l.strip()})
@@ -109,59 +393,129 @@ def tasks(lines):
             out.append((i, n, m.group(2) != " ", m.group(3)))
     return out
 
-def find(lines, num):
-    for t in tasks(lines):
-        if t[1] == num:
-            return t
-    sys.exit(f"no item {num}")
 
-def main(a):
-    global PATH
-    if a[:1] in (["-l"], ["--list"]) and len(a) > 1:
-        PATH = os.path.expanduser(f"~/{a[1]}.md"); a = a[2:]
-    lines = load()
-    cmd = a[0] if a else "list"
-    if cmd == "list":
-        n = 0
-        for l in lines:
-            m = TASK.match(l)
-            if m:
+def read_config(path=None):
+    path = path or CONFIG
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def migrate(path=None):
+    """Older versions named every list in web.json and kept notes in their own folder: move those files into the
+    one folder, with a header saying what they are, and leave links at the lists' old places."""
+    path = path or CONFIG
+    cfg = read_config(path)
+    if not (cfg.get("lists") or cfg.get("notes_dir")):
+        return print("nothing to migrate")
+    store, plan = Store({"dir": cfg.get("dir")}), []
+    for did, old in (cfg.get("lists") or {}).items():
+        old = os.path.expanduser(old)
+        if os.path.isfile(old):
+            plan.append((old, f"{did}.md", "dated" if did in (cfg.get("dated") or []) else "list"))
+    notes = os.path.expanduser(cfg.get("notes_dir") or "")
+    if notes and os.path.isdir(notes) and os.path.realpath(notes) != os.path.realpath(store.dir):
+        plan += [(os.path.join(notes, n), n, "note") for n in sorted(os.listdir(notes))
+                 if n.endswith((".md", ".txt")) and not n.startswith(".")]
+    with store.lock():
+        used = {n for n in os.listdir(store.dir)}
+        steps = []
+        for old, name, kind in plan:
+            stem, ext = os.path.splitext(name)
+            n = 1
+            while name in used:
+                if kind != "note":
+                    sys.exit(f"{store.dir}/{name} already exists; nothing was moved")
                 n += 1
-                text, info = due_info(m.group(3))
-                due = f"  → {info['dueText']} ({info['status']})" if info else ""
-                print(f"{n:3}. [{'x' if m.group(2) != ' ' else ' '}] {text}{due}")
-            elif l.strip():
-                print(l)
-    elif cmd == "json":
-        print(json.dumps(parse(lines), ensure_ascii=False))
-    elif cmd == "add":
-        text = " ".join(a[1:]).strip()
-        if not text: sys.exit("nothing to add")
-        while lines and not lines[-1].strip(): lines.pop()
-        lines.append(f"- [ ] {text}")
-        save(lines)
-    elif cmd in ("done", "toggle"):
-        i, _, done, text = find(lines, int(a[1]))
-        lines[i] = TASK.sub(lambda m: f"{m.group(1)}- [{' ' if done else 'x'}] {m.group(3)}", lines[i])
-        save(lines)
-    elif cmd == "rm":
-        i = find(lines, int(a[1]))[0]
-        del lines[i]
-        save(lines)
-    # line-based variants used by the widget (it knows file line numbers)
-    elif cmd in ("toggle-line", "rm-line"):
-        i = int(a[1])
-        if i >= len(lines) or not TASK.match(lines[i]): sys.exit("line changed")
-        if cmd == "rm-line":
-            del lines[i]
-        else:
-            lines[i] = TASK.sub(lambda m: f"{m.group(1)}- [{' ' if m.group(2) != ' ' else 'x'}] {m.group(3)}", lines[i])
-        save(lines)
-    elif cmd == "clear":
-        done = {t[0] for t in tasks(lines) if t[2]}
-        save([l for i, l in enumerate(lines) if i not in done])
+                name = f"{stem}-{n}{ext}"
+            used.add(name)
+            load(old)  # stop before moving anything if a file can't be read
+            steps.append((old, os.path.join(store.dir, name), kind))
+        for order, (old, new, kind) in enumerate(steps, 1):
+            real = os.path.realpath(old)
+            save(set_header(load(real), type=kind, order=order), new)
+            os.unlink(real)
+            if os.path.islink(old):
+                os.unlink(old)
+            if kind != "note":
+                os.symlink(new, old)
+            print(f"{old} -> {new}")
+        if notes and os.path.isdir(os.path.join(notes, ".trash")):
+            os.makedirs(os.path.join(store.dir, ".trash"), exist_ok=True)
+            for n in os.listdir(os.path.join(notes, ".trash")):
+                shutil_move(os.path.join(notes, ".trash", n), os.path.join(store.dir, ".trash", n))
+            os.rmdir(os.path.join(notes, ".trash"))
+        if notes and os.path.isdir(notes) and not os.listdir(notes):
+            os.rmdir(notes)
+    with open(path, encoding="utf-8") as f:
+        before = f.read()
+    with open(path + ".before-migrate", "w", encoding="utf-8") as f:
+        f.write(before)
+    cfg = {k: v for k, v in cfg.items() if k not in ("lists", "dated", "notes_dir")}
+    cfg.setdefault("dir", "~/Listy")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(path + ".tmp", path)
+
+
+def show(doc):
+    if doc.is_note:
+        return print(f"# {doc.title}\n\n{doc.text}".rstrip())
+    n = 0
+    for l in doc.lines[doc.start:]:
+        m = TASK.match(l)
+        if m:
+            n += 1
+            text, info = due_info(m.group(3))
+            due = f"  → {info['dueText']} ({info['status']})" if info else ""
+            print(f"{n:3}. [{'x' if m.group(2) != ' ' else ' '}] {text}{due}")
+        elif l.strip():
+            print(l)
+
+
+def main(a, store=None):
+    if a[:1] == ["migrate"]:
+        return migrate()
+    store = store or Store(read_config())
+    if a[:1] == ["api"] and len(a) > 1:
+        status, body = store.api(a[1], json.loads(a[2]) if len(a) > 2 else None)
+        return print(json.dumps({"status": status, "body": body}, ensure_ascii=False))
+    name = None
+    if a[:1] in (["-l"], ["--list"]) and len(a) > 1:
+        name, a = a[1], a[2:]
+    cmd, rest = (a[0], a[1:]) if a else ("show", [])
+    if cmd == "lists":
+        for d in store.docs():
+            print(f"{d.id:20} {d.kind:6} {d.title}")
+        return None
+    if cmd == "new" and len(rest) > 1 and rest[0] in TYPES:
+        path, data = "new", {"type": rest[0], "title": " ".join(rest[1:])}
     else:
-        print(__doc__); sys.exit(1)
+        doc = store.find(name) if name else next((d for d in store.docs() if not d.is_note), None)
+        if not doc:
+            sys.exit(f"no list or note called {name}" if name else "no lists yet: listy new list TITLE")
+        if cmd in ("show", "list"):
+            return show(doc)
+        if cmd == "path":
+            return print(os.path.realpath(doc.path))
+        data = {}
+        if cmd in ("add", "rename") and rest:
+            data = {"text" if cmd == "add" else "title": " ".join(rest)}
+        elif cmd in ("done", "toggle", "rm") and len(rest) == 1 and rest[0].isdigit():
+            item = next((t for t in tasks(doc.lines) if t[1] == int(rest[0])), None)
+            if not item:
+                sys.exit(f"no item {rest[0]}")
+            data = {"line": item[0], "text": item[3]}
+        elif cmd not in ("clear", "trash") or rest or (cmd == "trash" and not name):
+            print(__doc__); sys.exit(1)
+        path = f"{doc.id}/" + {"done": "toggle", "rm": "delete", "trash": "remove"}.get(cmd, cmd)
+    status, body = store.api(path, data)
+    if status != 200:
+        sys.exit(body["error"])
+    return None
+
 
 if __name__ == "__main__":
     main(sys.argv[1:])

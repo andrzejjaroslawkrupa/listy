@@ -1,5 +1,5 @@
 import QtQuick
-import QtCore
+import QtQml
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -10,31 +10,33 @@ import org.kde.kirigami as Kirigami
 
 PlasmoidItem {
     id: root
-    readonly property string home: String(StandardPaths.writableLocation(StandardPaths.HomeLocation)).replace(/^file:\/\//, "")
-    // server mode: with a listy-web URL set, the list comes over HTTP (e.g. Tailscale) instead of a local file
+    // server mode: with a listy-web URL set, the lists come over HTTP (e.g. Tailscale) instead of the local folder
     readonly property string url: String(Plasmoid.configuration.url || "").trim().replace(/\/+$/, "")
     readonly property bool remote: url.length > 0
-    readonly property string listId: Plasmoid.configuration.list || ""
+    // which list or note to show (empty = the first); widgets set up before 1.5 have a file name instead
+    readonly property string listId: Plasmoid.configuration.list
+        || String(Plasmoid.configuration.file || "").replace(/^.*\//, "").replace(/\.[^.]*$/, "")
     property bool online: true
     property bool busy: false
-    property bool serverDated: false
-    // a plain text note instead of a list (server mode): {title, text, rev, ...}
-    property var note: null
-    property bool editing: false
-    property string noteRev: ""  // the version a save replaces
     property string error: ""
-    onUrlChanged: reset()
-    onListIdChanged: reset()
-    readonly property string file: Plasmoid.configuration.file || (home + "/todo.md")
+    // while the widget is still being set up, "remote" and "exec" aren't ready yet; the timer does the first refresh
+    property bool ready: false
+    Component.onCompleted: ready = true
+    onUrlChanged: if (ready) reset()
+    onListIdChanged: { form = ""; error = ""; show() }
     // the widget ships its own copy of listy.py (contents/code), so it needs nothing else installed
     readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("../code/listy.py")).replace(/^file:\/\//, ""))
-    readonly property string tool: "LISTY_FILE=" + q(file) + " python3 " + q(script)
-    onFileChanged: reset()
-    readonly property bool dated: remote ? serverDated : Plasmoid.configuration.dated
-    property var items: []
-    readonly property string title: (items.length && items[0].kind === "title") ? items[0].text : i18n("Todo")
+    property var lists: []        // everything the server or folder has
+    property var current: null    // the one shown here
+    readonly property bool isNote: !!current && current.type === "note"
+    readonly property bool dated: !!current && current.dated
+    readonly property var items: current && !isNote ? current.items : []
+    readonly property string title: current ? current.title : "Listy"
+    property string form: ""      // "" = the list, "edit" = its settings / the note's text, "new" = new list or note
+    property string rev: ""       // the version of a note that a save replaces
     property string lastJson: ""
     property int seq: 0
+    property var waiting: ({})    // running commands -> what to do with their answer
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.DefaultBackground | PlasmaCore.Types.ConfigurableBackground
@@ -52,81 +54,66 @@ PlasmoidItem {
     function fromText(it) { return it.start ? dmy(it.start) + " + " + spanText(it) : (it.from || "") }
     function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function q(s) { return "'" + String(s).split("'").join("'\\''") + "'" }
-    function run(args) {
-        seq++
-        exec.connectSource(tool + " " + args + " #" + seq)
+    // One web API call, over HTTP or (local folder) through listy.py; done(status, answer), status 0 = no answer.
+    function api(path, data, done) {
+        if (!url) {
+            const cmd = "python3 " + q(script) + " api " + q(path) + (data ? " " + q(JSON.stringify(data)) : "") + " #" + (++seq)
+            waiting[cmd] = done
+            return exec.connectSource(cmd)
+        }
+        const xhr = new XMLHttpRequest()
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return
+            let body = null
+            try { body = JSON.parse(xhr.responseText) } catch (e) {}
+            done(body ? xhr.status : 0, body)
+        }
+        xhr.open(data ? "POST" : "GET", url + "/api/" + path)
+        if (data) {
+            xhr.setRequestHeader("Content-Type", "application/json")
+            xhr.setRequestHeader("X-Todo", "1")
+            xhr.send(JSON.stringify(data))
+        } else xhr.send()
     }
-    function reset() { lastJson = ""; items = []; note = null; editing = false; error = ""; online = true; refresh() }
+    function reset() { lastJson = ""; lists = []; current = null; form = ""; error = ""; online = true; busy = false; refresh() }
     function refresh() {
-        if (!remote) return exec.connectSource(tool + " json")
         if (busy) return  // previous request still waiting (server unreachable)
         busy = true
-        const xhr = new XMLHttpRequest()
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return
+        const asked = url
+        api("lists", null, (status, body) => {
             busy = false
-            try {
-                if (xhr.status !== 200) throw xhr.status
-                applyRemote(JSON.parse(xhr.responseText))
-                online = true
-            } catch (e) { online = false }
-        }
-        xhr.open("GET", url + "/api/lists")
-        xhr.send()
+            if (asked !== url) return
+            online = status === 200
+            if (online) apply(body)
+        })
     }
-    function applyRemote(lists) {
-        const l = listId ? lists.find(x => x.id === listId) : lists[0]
-        if (!l) { error = "No list \"" + listId + "\" on the server"; return }
-        if (error.startsWith("No list")) error = ""
-        serverDated = !!l.dated
-        const json = JSON.stringify(l)
+    function apply(all) {
+        const json = JSON.stringify(all)
         if (json === lastJson) return
         lastJson = json
-        note = l.type === "note" ? l : null
-        items = [{ kind: "title", text: l.title }].concat(l.items)
+        lists = all
+        show()
     }
-    function post(action, body) {
+    function show() { current = (listId ? lists.find(l => l.id === listId) : lists[0]) || null }
+    // sends a change and shows the new state; ok(answer) runs only if it worked
+    function change(path, data, ok) {
         if (!online) return
-        const xhr = new XMLHttpRequest()
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return
-            try {
-                const d = JSON.parse(xhr.responseText)
-                if (d.lists) applyRemote(d.lists)
-                error = (xhr.status === 409 || !d.error) ? "" : String(d.error)  // 409: changed meanwhile, fresh data shown
-            } catch (e) { online = false }
-        }
-        xhr.open("POST", url + "/api/" + encodeURIComponent(listId || (lastJson ? JSON.parse(lastJson).id : "")) + "/" + action)
-        xhr.setRequestHeader("Content-Type", "application/json")
-        xhr.setRequestHeader("X-Todo", "1")
-        xhr.send(JSON.stringify(body))
+        api(path, data, (status, body) => {
+            if (!status) { online = false; return }
+            if (body.lists) apply(body.lists)
+            if (status === 200) { error = ""; if (ok) ok(body); return }
+            if (status === 409) {  // changed elsewhere meanwhile; the fresh version is shown now
+                if (form) { rev = current ? current.rev : ""; error = i18n("This was changed elsewhere meanwhile. Save again to replace that version with yours.") }
+                return
+            }
+            error = path === "new" && status === 404 ? i18n("The server is too old for this: update Listy there") : String(body.error)
+        })
     }
-    // refused once (409) if the note changed elsewhere since editing started; saving again replaces that version
-    function saveNote(text) {
-        if (!online || !note) return
-        const xhr = new XMLHttpRequest()
-        xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return
-            try {
-                const d = JSON.parse(xhr.responseText)
-                if (xhr.status === 200) editing = false
-                if (d.lists) applyRemote(d.lists)
-                if (xhr.status === 409) noteRev = note.rev
-                error = xhr.status === 200 ? "" : xhr.status === 409
-                    ? i18n("This note was changed elsewhere meanwhile. Save again to replace that version with yours.")
-                    : String(d.error)
-            } catch (e) { online = false }
-        }
-        xhr.open("POST", url + "/api/" + encodeURIComponent(note.id) + "/save")
-        xhr.setRequestHeader("Content-Type", "application/json")
-        xhr.setRequestHeader("X-Todo", "1")
-        xhr.send(JSON.stringify({ title: note.title, text: text, rev: noteRev }))
-    }
+    function act(action, data, ok) { if (current) change(current.id + "/" + action, data, ok) }
+    function pick(id) { Plasmoid.configuration.file = ""; Plasmoid.configuration.list = id }
     function raw(it) { return it.raw !== undefined ? it.raw : it.text }
-    function toggle(it) { remote ? post("toggle", { line: it.line, text: raw(it) }) : run("toggle-line " + it.line) }
-    function remove(it) { remote ? post("delete", { line: it.line, text: raw(it) }) : run("rm-line " + it.line) }
-    function clearDone() { remote ? post("clear", {}) : run("clear") }
-    function add(text) { remote ? post("add", { text: text }) : run("add " + q(text)) }
+    function toggle(it) { act("toggle", { line: it.line, text: raw(it) }) }
+    function remove(it) { act("delete", { line: it.line, text: raw(it) }) }
 
     P5S.DataSource {
         id: exec
@@ -134,15 +121,12 @@ PlasmoidItem {
         connectedSources: []
         onNewData: (source, data) => {
             disconnectSource(source)
-            if (source === root.tool + " json") {
-                const out = data["stdout"]
-                if (out && out !== root.lastJson) {
-                    root.lastJson = out
-                    try { root.items = JSON.parse(out) } catch (e) {}
-                }
-            } else {
-                root.refresh()
-            }
+            const done = root.waiting[source]
+            delete root.waiting[source]
+            if (!done) return
+            let out = null
+            try { out = JSON.parse(data["stdout"]) } catch (e) { root.error = data["stderr"] || "listy.py" }
+            done(out ? out.status : 0, out ? out.body : null)
         }
     }
 
@@ -158,10 +142,37 @@ PlasmoidItem {
 
         RowLayout {
             Layout.fillWidth: true
-            PlasmaExtras.Heading {
-                level: 2
-                text: root.title
+            PC3.ToolButton {  // the title; click to switch to another list or make a new one
                 Layout.fillWidth: true
+                text: root.title
+                onClicked: menu.popup(this, 0, height)
+                contentItem: RowLayout {
+                    PlasmaExtras.Heading { level: 2; text: root.title; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Kirigami.Icon { source: "arrow-down"; implicitWidth: Kirigami.Units.iconSizes.small; implicitHeight: implicitWidth }
+                }
+                PC3.ToolTip.text: i18n("Show another list or note, or make a new one"); PC3.ToolTip.visible: hovered
+                PC3.Menu {
+                    id: menu
+                    Instantiator {  // (a Repeater would put the lists below the fixed items)
+                        model: root.lists
+                        onObjectAdded: (index, item) => menu.insertItem(index, item)
+                        onObjectRemoved: (index, item) => menu.removeItem(item)
+                        delegate: PC3.MenuItem {
+                            required property var modelData
+                            text: modelData.title
+                            checkable: true
+                            checked: !!root.current && root.current.id === modelData.id
+                            onTriggered: root.pick(modelData.id)
+                        }
+                    }
+                    PC3.MenuSeparator {}
+                    PC3.MenuItem {
+                        text: i18n("New list or note…")
+                        icon.name: "list-add"
+                        enabled: root.online
+                        onTriggered: rep.openForm("new")
+                    }
+                }
             }
             PC3.Label {
                 visible: root.remote && !root.online
@@ -172,29 +183,31 @@ PlasmoidItem {
                 HoverHandler { id: offHover }
             }
             PC3.ToolButton {
-                visible: !!root.note && !root.editing
+                visible: !!root.current && !root.form
                 icon.name: "document-edit"
                 display: PC3.AbstractButton.IconOnly
                 text: i18n("Edit")
                 PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
                 enabled: root.online
-                onClicked: { root.noteRev = root.note.rev; root.editing = true; noteArea.forceActiveFocus() }
+                onClicked: rep.openForm("edit")
             }
             PC3.ToolButton {
-                visible: !root.note
+                visible: !root.isNote && !root.form && root.items.some(i => i.done)
                 icon.name: "edit-clear-history"
                 display: PC3.AbstractButton.IconOnly
                 text: i18n("Remove done items")
                 PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
-                enabled: !root.remote || root.online
-                onClicked: root.clearDone()
+                enabled: root.online
+                onClicked: root.act("clear", {})
             }
             PC3.ToolButton {
-                icon.name: root.remote ? "internet-web-browser" : "document-edit"
+                visible: root.remote || !!root.current
+                icon.name: root.remote ? "internet-web-browser" : "document-open"
                 display: PC3.AbstractButton.IconOnly
-                text: root.remote ? i18n("Open the web page") : i18n("Open the list file in an editor")
+                text: root.remote ? i18n("Open the web page") : i18n("Open the file in an editor")
                 PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
-                onClicked: Qt.openUrlExternally(root.remote ? root.url : "file://" + root.file)
+                onClicked: root.remote ? Qt.openUrlExternally(root.url)
+                    : exec.connectSource('xdg-open "$(python3 ' + root.q(root.script) + " -l " + root.q(root.current.id) + ' path)" #' + (++root.seq))
             }
         }
 
@@ -206,35 +219,66 @@ PlasmoidItem {
             Layout.fillWidth: true
         }
 
+        // form: a new list or note, or the settings of the one shown
+        ColumnLayout {
+            visible: root.form === "new"
+            PC3.RadioButton { id: newList; text: i18n("List"); checked: true }
+            PC3.RadioButton { id: newDated; text: i18n("List with dates") }
+            PC3.RadioButton { id: newNote; text: i18n("Note") }
+        }
+        PC3.TextField {
+            id: formTitle
+            visible: !!root.form
+            Layout.fillWidth: true
+            placeholderText: i18n("Title")
+            onAccepted: if (!formText.visible) rep.submitForm()
+        }
+        PC3.CheckBox { id: formDated; visible: root.form === "edit" && !root.isNote; text: i18n("Items have dates") }
         PC3.ScrollView {
-            visible: !!root.note
+            id: formText
+            visible: root.form === "edit" ? root.isNote : root.form === "new" && newNote.checked
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            PC3.TextArea { id: formArea; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; placeholderText: i18n("Text") }
+        }
+        RowLayout {
+            visible: !!root.form
+            Layout.fillWidth: true
+            PC3.Button {  // second click confirms
+                property bool sure: false
+                id: formDelete
+                visible: root.form === "edit"
+                icon.name: "edit-delete"
+                text: sure ? i18n("Really delete?") : i18n("Delete")
+                enabled: root.online
+                onClicked: sure ? root.act("remove", { rev: root.isNote ? root.rev : "" }, () => { root.form = ""; root.pick("") }) : sure = true
+            }
+            Item { Layout.fillWidth: true }
+            PC3.Button { text: i18n("Cancel"); onClicked: { root.error = ""; root.form = "" } }
+            PC3.Button {
+                text: root.form === "new" ? i18n("Create") : i18n("Save")
+                icon.name: "document-save"
+                enabled: root.online && formTitle.text.trim().length > 0
+                onClicked: rep.submitForm()
+            }
+        }
+        Item { visible: !!root.form && !formText.visible; Layout.fillHeight: true }
+
+        PC3.ScrollView {
+            visible: root.isNote && !root.form
             Layout.fillWidth: true
             Layout.fillHeight: true
             PC3.TextArea {
-                id: noteArea
-                readOnly: !root.editing
+                readOnly: true
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText
-                // while editing, the text typed here is left alone
-                function load() { if (!root.editing) text = root.note ? root.note.text : "" }
-                Component.onCompleted: load()
-                Connections {
-                    target: root
-                    function onNoteChanged() { noteArea.load() }
-                    function onEditingChanged() { noteArea.load() }
-                }
+                text: root.isNote ? root.current.text : ""
+                placeholderText: i18n("Empty note")
             }
-        }
-        RowLayout {
-            visible: !!root.note && root.editing
-            Layout.fillWidth: true
-            Item { Layout.fillWidth: true }
-            PC3.Button { text: i18n("Cancel"); onClicked: { root.error = ""; root.editing = false } }
-            PC3.Button { text: i18n("Save"); icon.name: "document-save"; enabled: root.online; onClicked: root.saveNote(noteArea.text) }
         }
 
         PC3.ScrollView {
-            visible: !root.note
+            visible: !root.isNote && !root.form
             Layout.fillWidth: true
             Layout.fillHeight: true
             ListView {
@@ -246,8 +290,7 @@ PlasmoidItem {
                     id: row
                     required property var modelData
                     width: list.width
-                    visible: modelData.kind !== "title"
-                    height: modelData.kind === "title" ? 0 : modelData.kind === "task"
+                    height: modelData.kind === "task"
                             ? Math.max(cb.implicitHeight, label.implicitHeight) + 2
                             : label.implicitHeight + (modelData.kind === "heading" ? Kirigami.Units.smallSpacing * 3 : 4)
                     HoverHandler { id: hover }
@@ -321,23 +364,23 @@ PlasmoidItem {
                 PlasmaExtras.PlaceholderMessage {
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.gridUnit * 2
-                    visible: list.count === 0 || (list.count === 1 && root.items[0].kind === "title")
-                    text: i18n("Nothing to do")
+                    visible: list.count === 0
+                    text: root.current ? i18n("Nothing to do") : !root.lists.length ? i18n("No lists yet") : i18n("This list is gone; click the title to pick another")
                 }
             }
         }
 
         PC3.TextField {
             id: input
-            visible: !root.note
+            visible: !!root.current && !root.isNote && !root.form
             Layout.fillWidth: true
-            enabled: !root.remote || root.online
+            enabled: root.online
             placeholderText: root.dated ? i18n("Name (Enter = add)") : i18n("Add item and press Enter")
             onAccepted: rep.submit()
             onActiveFocusChanged: if (activeFocus && !text.length) startField.text = rep.today()
         }
         RowLayout {
-            visible: root.dated && !root.note
+            visible: root.dated && !root.form
             Layout.fillWidth: true
             PC3.Label { text: i18n("Start") }
             PC3.TextField {
@@ -364,6 +407,27 @@ PlasmoidItem {
             }
         }
 
+        function openForm(what) {
+            const edit = what === "edit"
+            formTitle.text = edit ? root.current.title : ""
+            formArea.text = edit && root.isNote ? root.current.text : ""
+            formDated.checked = edit && root.dated
+            formDelete.sure = false
+            newList.checked = true
+            root.rev = edit && root.isNote ? root.current.rev : ""
+            root.error = ""
+            root.form = what
+            edit && root.isNote ? formArea.forceActiveFocus() : formTitle.forceActiveFocus()
+        }
+        function submitForm() {
+            const title = formTitle.text.trim(), close = () => root.form = ""
+            if (!title) return
+            if (root.form === "new") {
+                const type = newNote.checked ? "note" : newDated.checked ? "dated" : "list"
+                root.change("new", { type: type, title: title, text: formArea.text }, d => { root.form = ""; root.pick(d.id) })
+            } else if (root.isNote) root.act("save", { title: title, text: formArea.text, rev: root.rev }, close)
+            else root.act("rename", { title: title, dated: formDated.checked }, close)
+        }
         function pad(n) { return (n < 10 ? "0" : "") + n }
         function today() { const d = new Date(); return pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear() }
         function parseDate(t) {  // dd.mm.yyyy or dd.mm.yy -> "dd.mm.yyyy" or ""
@@ -380,11 +444,11 @@ PlasmoidItem {
             if (root.dated) {
                 const start = parseDate(startField.text)
                 if (!start) return
-                root.add(name + " @" + start + (weeksBox.value > 0 ? "+" + weeksBox.value + "w" : ""))
+                root.act("add", { text: name + " @" + start + (weeksBox.value > 0 ? "+" + weeksBox.value + "w" : "") })
                 startField.text = today()
                 weeksBox.value = Plasmoid.configuration.defaultWeeks
             } else {
-                root.add(name)
+                root.act("add", { text: name })
             }
             input.text = ""
         }

@@ -27,7 +27,7 @@ mod i18n;
 use i18n::{tr, tr1};
 
 const POLL: Duration = Duration::from_secs(3);
-const ACTIONS: [&str; 6] = ["add", "edit", "toggle", "delete", "clear", "save"];
+const ACTIONS: [&str; 8] = ["add", "edit", "toggle", "delete", "clear", "save", "rename", "remove"];
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 struct Place {
@@ -166,7 +166,7 @@ fn refresh(app: &AppHandle) {
 }
 
 /// Add lists that are new on the server (all shown on the very first run, hidden later), keep titles current,
-/// forget deleted notes (their window hides itself, unless the note is being edited).
+/// forget deleted ones (their window hides itself, unless it is being edited).
 fn sync_lists(app: &AppHandle, lists: &Value) {
     let s = st(app);
     let mut menu_changed = false;
@@ -174,9 +174,9 @@ fn sync_lists(app: &AppHandle, lists: &Value) {
         let mut cfg = s.cfg.lock().unwrap();
         let first = cfg.lists.is_empty();
         let before = cfg.lists.len();
-        cfg.lists.retain(|c| {
-            !c.id.starts_with("note-") || lists.as_array().into_iter().flatten().any(|l| l["id"] == c.id.as_str())
-        });
+        if let Some(on_server) = lists.as_array() {
+            cfg.lists.retain(|c| on_server.iter().any(|l| l["id"] == c.id.as_str()));
+        }
         menu_changed |= cfg.lists.len() != before;
         for l in lists.as_array().into_iter().flatten() {
             let id = l["id"].as_str().unwrap_or_default().to_string();
@@ -304,7 +304,7 @@ fn set_visible(app: &AppHandle, id: &str, visible: bool) {
         })
     };
     let Some((n, l)) = entry else {
-        // a deleted note is no longer in the config, but its window may still be open
+        // a deleted list is no longer in the config, but its window may still be open
         if let (false, Some(w)) = (visible, app.get_webview_window(&label(id))) {
             let _ = w.hide();
         }
@@ -336,6 +336,23 @@ fn set_locked(app: &AppHandle, locked: bool) {
         }
     }
     let _ = app.emit("locked", locked);
+}
+
+fn open_new(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("new") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, "new", WebviewUrl::App("new.html".into()))
+        .title(tr("new_title"))
+        .inner_size(420.0, 400.0)
+        .center()
+        .initialization_script(format!("window.LANG = \"{}\";", i18n::lang().code()))
+        .build();
+    if let Err(e) = built {
+        eprintln!("new window: {e}");
+    }
 }
 
 fn open_setup(app: &AppHandle) {
@@ -371,6 +388,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         menu.append(&MenuItem::with_id(app, "none", tr("no_lists"), false, None::<&str>)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(app, "new", tr("new"), true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "show", tr("show"), true, None::<&str>)?)?;
     let lock = CheckMenuItem::with_id(app, "lock", tr("lock"), true, cfg.locked, None::<&str>)?;
     menu.append(&lock)?;
@@ -392,6 +410,7 @@ fn rebuild_tray(app: &AppHandle) {
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
+        "new" => open_new(app),
         "show" => open_visible(app),
         "lock" => {
             let locked = st(app).cfg.lock().unwrap().locked;
@@ -453,6 +472,33 @@ async fn act(app: AppHandle, list: String, action: String, body: Value) -> Resul
             Err(e)
         }
     }
+}
+
+/// Create a list or note on the server and show it on this PC.
+#[tauri::command]
+async fn create(app: AppHandle, kind: String, title: String, text: String) -> Result<(), String> {
+    let (agent, url) = {
+        let s = st(&app);
+        let url = s.cfg.lock().unwrap().url.clone();
+        (s.agent.clone(), url)
+    };
+    let body = json!({ "type": kind, "title": title, "text": text });
+    let (code, v) = tauri::async_runtime::spawn_blocking(move || request(&agent, &url, "/api/new", Some(&body)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| tr1("no_connection", e))?;
+    if code == 404 {
+        return Err(tr("server_old").into());
+    }
+    let Some(id) = v["id"].as_str().filter(|_| code == 200) else {
+        return Err(v["error"].as_str().unwrap_or("?").to_string());
+    };
+    publish(&app, v["lists"].clone(), true);
+    set_visible(&app, id, true);
+    if let Some(w) = app.get_webview_window("new") {
+        let _ = w.destroy();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -517,7 +563,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_visible(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
-        .invoke_handler(tauri::generate_handler![current, act, hide_list, get_server, set_server])
+        .invoke_handler(tauri::generate_handler![current, act, create, hide_list, get_server, set_server])
         .setup(|app| {
             let handle = app.handle().clone();
             let dir = app.path().app_config_dir()?;

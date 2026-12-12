@@ -5,9 +5,11 @@ const ID = window.LIST_ID;
 const $ = s => document.querySelector(s);
 const ul = $("ul"), form = $("form:not(.editor)"), inp = $(".name"), when = $(".when");
 const start = $(".start"), weeks = $(".weeks"), statusEl = $(".status");
-const noteEl = $(".note"), editor = $(".editor"), editBtn = $(".editnote"), noteTitle = $(".notetitle"), noteText = $("textarea");
+const noteEl = $(".note"), editor = $(".editor"), editBtn = $(".editbtn"), noteTitle = $(".notetitle"), noteText = $("textarea");
+const datesBox = $(".dates input"), removeBtn = $(".remove");
 let lastJson = "", online = false, dated = false;
-let note = null, rev, editing = false;  // note = last version from the server; rev = the one a save replaces
+let item = null, rev, editing = false;  // item = this list or note as last seen; rev = the note version a save replaces
+const isNote = () => item.type === "note";
 
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const showError = msg => { statusEl.textContent = msg || ""; };
@@ -32,60 +34,63 @@ function setOnline(on) {
   online = on;
   $(".offline").hidden = on;
   for (const el of form.querySelectorAll("input, button")) el.disabled = !on;
-  for (const b of [editBtn, editor.querySelector("button")]) b.disabled = !on;
+  for (const b of [editBtn, editor.querySelector("button"), removeBtn]) b.disabled = !on;
   if (on && statusEl.textContent === T.noServer) showError("");
 }
 
+// the form for a note's title and text, or a list's title and whether its items have dates
 function setEditing(on) {
   editing = on;
   editor.hidden = !on;
-  noteEl.hidden = on;
   $("header h2").style.visibility = on ? "hidden" : "";
-  editBtn.hidden = on;
+  removeBtn.textContent = T.del;
   if (on) {
-    rev = note.rev; noteTitle.value = note.title; noteText.value = note.text;
-    noteText.focus();
+    rev = isNote() ? item.rev : undefined;
+    noteTitle.value = item.title; noteText.value = item.text || ""; datesBox.checked = item.dated;
+    noteText.hidden = !isNote(); $(".dates").hidden = isNote();
   } else showError("");
+  showParts();
+  if (on) (isNote() ? noteText : noteTitle).focus();
 }
 
-// the text being edited is never touched by polling; a save on top of someone else's change is refused once (409)
-async function saveNote() {
-  if (!online || !noteTitle.value.trim()) return;
-  const btn = editor.querySelector("button");
-  btn.disabled = true;
+function showParts() {
+  editBtn.hidden = editing;
+  noteEl.hidden = editing || !isNote();
+  ul.hidden = form.hidden = editing || isNote();
+  $(".clear").hidden = editing || isNote() || !item.items.some(i => i.done);
+}
+
+// what is being typed is never touched by polling; a save on top of someone else's change is refused once (409)
+async function change(action, body) {
+  if (!online) return;
+  const buttons = editor.querySelectorAll("button");
+  buttons.forEach(b => { b.disabled = true; });
   try {
-    const r = await invoke("act", { list: ID, action: "save", body: { title: noteTitle.value, text: noteText.value, rev } });
+    const r = await invoke("act", { list: ID, action, body });
     if (r.status === 200) setEditing(false);
     else if (r.status === 409) { rev = undefined; showError(T.conflict); }
     else showError(r.error);
+    if (r.status === 200 && action === "remove") invoke("hide_list", { id: ID });
   } catch (e) { showError(online ? String(e) : T.noServer); }
-  btn.disabled = !online;
-}
-
-function renderNote(list) {
-  note = list;
-  document.title = list.title;
-  $(".title").textContent = list.title;
-  noteEl.textContent = list.text;
-  ul.hidden = form.hidden = true;
-  noteEl.hidden = editing;
-  editBtn.hidden = editing;
+  buttons.forEach(b => { b.disabled = false; });
+  setOnline(online);
 }
 
 function render(lists) {
   const list = (lists || []).find(l => l.id === ID);
-  if (!list) {  // note deleted on the server
-    if (note && !editing && lists) invoke("hide_list", { id: ID });
+  if (!list) {  // deleted on the server
+    if (item && !editing && lists) invoke("hide_list", { id: ID });
     return;
   }
-  if (list.type === "note") return renderNote(list);
   const json = JSON.stringify(list);
   if (json === lastJson) return;
   lastJson = json;
+  item = list;
+  showParts();
   document.title = list.title;
   $(".title").textContent = list.title;
+  if (isNote()) { noteEl.textContent = list.text; return; }
   $(".count").textContent = list.items.filter(i => i.kind === "task" && !i.done).length || "";
-  $(".clear").hidden = !list.items.some(i => i.done);
   if (list.dated !== dated) {
     dated = list.dated;
     when.hidden = !dated;
@@ -144,8 +149,17 @@ form.onsubmit = e => {
   act("add", { text });
   inp.value = "";
 };
-editBtn.onclick = () => { if (online) setEditing(true); };
-editor.onsubmit = e => { e.preventDefault(); saveNote(); };
+editBtn.onclick = () => { if (online && item) setEditing(true); };
+editor.onsubmit = e => {
+  e.preventDefault();
+  if (!noteTitle.value.trim()) return;
+  if (isNote()) change("save", { title: noteTitle.value, text: noteText.value, rev });
+  else change("rename", { title: noteTitle.value, dated: datesBox.checked });
+};
+removeBtn.onclick = () => {  // second click confirms
+  if (removeBtn.textContent === T.really) change("remove", { rev });
+  else removeBtn.textContent = T.really;
+};
 editor.querySelector(".cancel").onclick = () => setEditing(false);
 $(".clear").onclick = () => act("clear");
 $(".hide").onclick = () => invoke("hide_list", { id: ID });

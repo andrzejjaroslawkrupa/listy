@@ -1,0 +1,42 @@
+new_list:
+  name: New list
+  description: Creates a list in Listy; it shows up in every Listy app and as a to-do list here.
+  fields:
+    title:
+      name: Title
+      required: true
+      example: Shopping
+      selector:
+        text:
+    dated:
+      name: Items have dates
+      description: The apps then ask for a start date and a number of weeks when adding an item.
+      default: false
+      selector:
+        boolean:
+
+rename_list:
+  name: Rename list
+  description: Changes a list's title. The entity id stays the same.
+  target:
+    entity:
+      integration: listy
+      domain: todo
+  fields:
+    title:
+      name: Title
+      required: true
+      selector:
+        text:
+    dated:
+      name: Items have dates
+      selector:
+        boolean:
+
+delete_list:
+  name: Delete list
+  description: Deletes a whole list, in every Listy app. The server keeps the file in its .trash folder.
+  target:
+    entity:
+      integration: listy
+      domain: todo
