@@ -1,6 +1,6 @@
 # Template: install.sh fills in @USER@ and @DIR@. Address, port and lists come from ~/.config/listy/web.json.
 [Unit]
-Description=Todo lists web page
+Description=Listy web page
 After=network-online.target
 Wants=network-online.target
 
