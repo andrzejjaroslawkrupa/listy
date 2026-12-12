@@ -1,4 +1,4 @@
-"""To-do platform for the desktop todo lists, via the todo-web API (~/Homelab/desktop-todo/todo-web.py)."""
+"""To-do platform for Listy, via the listy-web API (listy-web.py)."""
 from __future__ import annotations
 
 import datetime
@@ -51,7 +51,7 @@ class TodoApi:
             if r.status == 409:
                 raise HomeAssistantError("The list changed in the meantime; try again")
             if r.status != 200:
-                raise HomeAssistantError(f"todo-web {action} failed: HTTP {r.status} {await r.text()}")
+                raise HomeAssistantError(f"listy-web {action} failed: HTTP {r.status} {await r.text()}")
 
 
 async def async_setup_platform(hass: HomeAssistant, config, async_add_entities, discovery_info=None) -> None:
@@ -61,18 +61,39 @@ async def async_setup_platform(hass: HomeAssistant, config, async_add_entities, 
         try:
             return {lst["id"]: lst for lst in await api.lists()}
         except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"todo-web unreachable: {err}") from err
+            raise UpdateFailed(f"listy-web unreachable: {err}") from err
 
     coordinator = DataUpdateCoordinator(
-        hass, _LOGGER, name="desktop_todo", update_method=fetch, update_interval=SCAN_INTERVAL
+        hass, _LOGGER, name="listy", update_method=fetch, update_interval=SCAN_INTERVAL
     )
     await coordinator.async_refresh()
     if not coordinator.data:
-        raise HomeAssistantError("desktop_todo: todo-web not reachable at setup")
-    async_add_entities(DesktopTodoList(coordinator, api, lid) for lid in coordinator.data)
+        raise HomeAssistantError("listy: listy-web not reachable at setup")
+    async_add_entities(ListyList(coordinator, api, lid) for lid in coordinator.data)
 
 
-class DesktopTodoList(CoordinatorEntity, TodoListEntity):
+def _span(n: int, unit: str, lang: str) -> str:
+    """"6 weeks" / "6 tygodni" (Polish has three plural forms)."""
+    if lang == "pl":
+        one, few, many = ("tydzień", "tygodnie", "tygodni") if unit == "w" else ("dzień", "dni", "dni")
+        form = one if n == 1 else few if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else many
+        return f"{n} {form}"
+    word = "week" if unit == "w" else "day"
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _start_line(t: dict, lang: str) -> str | None:
+    """Item description: "start 10.10.2026 · +6 weeks", in Home Assistant's language (English unless Polish)."""
+    lang = (lang or "en")[:2].lower()
+    if t.get("start"):
+        start = ".".join(reversed(t["start"].split("-")))
+        return f"start {start} · +{_span(int(t['spanN']), t['spanUnit'], lang)}"
+    if t.get("startText"):  # server older than the neutral fields
+        return f"start {t['startText']} · +{t['span']}"
+    return None
+
+
+class ListyList(CoordinatorEntity, TodoListEntity):
     _attr_supported_features = (
         TodoListEntityFeature.CREATE_TODO_ITEM
         | TodoListEntityFeature.UPDATE_TODO_ITEM
@@ -83,7 +104,7 @@ class DesktopTodoList(CoordinatorEntity, TodoListEntity):
         super().__init__(coordinator)
         self._api = api
         self._list_id = list_id
-        self._attr_unique_id = f"desktop_todo_{list_id}"
+        self._attr_unique_id = f"listy_{list_id}"
         self._attr_name = coordinator.data[list_id]["title"]
         self._raw: dict[str, tuple[int, str, str]] = {}  # uid -> (line, raw text, display text)
         self._update_items()
@@ -101,7 +122,7 @@ class DesktopTodoList(CoordinatorEntity, TodoListEntity):
             seen[r] = seen.get(r, 0) + 1
             raw[uid] = (t["line"], r, t["text"])
             due = datetime.date.fromisoformat(t["due"]) if t.get("due") else None
-            desc = f"start {t['startText']} · +{t['span']}" if t.get("startText") else None
+            desc = _start_line(t, self.hass.config.language if self.hass else "en")
             items.append(TodoItem(
                 uid=uid, summary=t["text"], due=due, description=desc,
                 status=TodoItemStatus.COMPLETED if t["done"] else TodoItemStatus.NEEDS_ACTION,

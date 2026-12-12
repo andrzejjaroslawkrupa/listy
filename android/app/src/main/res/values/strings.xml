@@ -1,7 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI text, English (the default). Polish is in values-pl/; to add a language, copy this file to values-xx/
+     and add the language to xml/locales_config.xml. -->
 <resources>
-    <string name="app_name">Listy</string>
-    <string name="widget_name">Lista</string>
-    <string name="widget_description">Jedna lista do odhaczania – wybierasz którą</string>
-    <string name="cover_widget_name">Lista (ekran zewnętrzny)</string>
-    <string name="cover_widget_description">Lista na ekranie zewnętrznym – stuknij tytuł, by zmienić listę</string>
+    <string name="app_name" translatable="false">Listy</string>
+    <string name="widget_name">List</string>
+    <string name="widget_description">One list to tick off – you pick which</string>
+    <string name="cover_widget_name">List (cover screen)</string>
+    <string name="cover_widget_description">A list on the cover screen – tap the title to switch lists</string>
+
+    <string name="clear_done">Clear done</string>
+    <string name="server_address">Server address</string>
+    <string name="no_connection">Can\'t reach the server</string>
+    <string name="loading">Loading…</string>
+    <string name="no_saved_lists">No saved lists</string>
+    <string name="nothing_to_do">Nothing to do</string>
+    <string name="task">Task</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="name">Name</string>
+    <string name="add_to">Add to: %1$s</string>
+    <string name="add">Add</string>
+    <string name="start">Start</string>
+    <string name="weeks_short">wk</string>
+    <string name="server_help">Address of the Listy server, e.g. http://myserver:8770 (over Tailscale).</string>
+    <string name="server_no_lists">The server answered, but without lists</string>
+    <string name="checking">Checking…</string>
+    <string name="cancel">Cancel</string>
+    <string name="cover_order">Order on the cover screen</string>
+    <string name="cover_order_help">The first list is shown at start; tapping the widget\'s title moves to the next one.</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="error_403">The server refused the address (403): add this name to allowed_hosts in web.json</string>
+    <string name="error_http">Server error (%1$d)</string>
+    <string name="which_list">Which list to show?</string>
+    <plurals name="open_items">
+        <item quantity="one">%1$d open</item>
+        <item quantity="other">%1$d open</item>
+    </plurals>
+    <string name="widget_setup">Open the app and enter the server address</string>
+    <string name="widget_no_list">No list – tap to refresh</string>
+    <string name="offline">offline</string>
+    <!-- "start 10.10.2026 · +6 weeks" -->
+    <string name="start_line">start %1$s · +%2$s</string>
+    <plurals name="weeks">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <plurals name="days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
 </resources>

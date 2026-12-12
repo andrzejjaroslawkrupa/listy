@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Tiny todo list stored in ~/todo.md (markdown checkboxes).
+"""Listy command line: a todo list stored in ~/todo.md (markdown checkboxes).
 
-  todo                 print the list
-  todo add TEXT...     add an item
-  todo done N|toggle N toggle item N (number from the list)
-  todo rm N            delete item N
-  todo clear           remove all done items
-  todo json            machine output for the desktop widget
-  todo -l NAME ...     use ~/NAME.md instead (e.g. -l shopping)
+  listy                 print the list
+  listy add TEXT...     add an item
+  listy done N|toggle N toggle item N (number from the list)
+  listy rm N            delete item N
+  listy clear           remove all done items
+  listy json            machine output for the Plasma widget
+  listy -l NAME ...     use ~/NAME.md instead (e.g. -l shopping)
 """
 import datetime, json, os, re, sys
 
-PATH = os.path.expanduser(os.environ.get("TODO_FILE", "~/todo.md"))
+PATH = os.path.expanduser(os.environ.get("LISTY_FILE", "~/todo.md"))
 TASK = re.compile(r"^(\s*)[-*] \[( |x|X)\] ?(.*)$")
 # optional date at the end of an item: @2026-11-21, @21.11.2026, @21.11.26, plus an offset +6w / +6t (tygodnie) / +10d
 DATE = re.compile(r"\s+@(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\.\d{1,2}\.\d{2}(?:\d{2})?)(?:\s*\+\s*(\d+)\s*([wWtTdD]))?\s*$")

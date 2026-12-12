@@ -69,6 +69,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -158,12 +159,12 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Listy") },
+                    title = { Text(stringResource(R.string.app_name)) },
                     actions = {
                         if (current?.anyDone == true && snap.online) {
-                            TextButton(onClick = { act(current.id, "clear") }) { Text("Usuń zrobione") }
+                            TextButton(onClick = { act(current.id, "clear") }) { Text(stringResource(R.string.clear_done)) }
                         }
-                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Adres serwera") }
+                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.server_address)) }
                     },
                 )
             },
@@ -172,13 +173,13 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
                 if (!snap.online) {
                     Text(
-                        snap.error ?: "Brak połączenia z serwerem",
+                        snap.error ?: stringResource(R.string.no_connection),
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(8.dp),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
                 if (lists.isEmpty()) {
-                    Text(if (snap.online) "Wczytywanie…" else "Brak zapisanych list", Modifier.padding(16.dp))
+                    Text(stringResource(if (snap.online) R.string.loading else R.string.no_saved_lists), Modifier.padding(16.dp))
                     return@Column
                 }
                 ScrollableTabRow(selectedTabIndex = pager.currentPage.coerceAtMost(lists.lastIndex), edgePadding = 8.dp) {
@@ -212,7 +213,7 @@ class MainActivity : ComponentActivity() {
     private fun ListPage(list: TodoList, online: Boolean, act: (String, String, JSONObject) -> Unit) {
         var menu by remember { mutableStateOf<Item?>(null) }
         if (list.items.isEmpty()) {
-            Text("Nic do zrobienia", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.outline)
+            Text(stringResource(R.string.nothing_to_do), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.outline)
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(list.items, key = { it.line }) { item ->
@@ -239,9 +240,9 @@ class MainActivity : ComponentActivity() {
                                     ),
                                     color = if (item.done) MaterialTheme.colorScheme.outline else Color.Unspecified,
                                 )
-                                if (item.startText != null) {
+                                item.startLine(LocalContext.current)?.let { line ->
                                     Text(
-                                        "start ${item.startText} · +${item.span}",
+                                        line,
                                         fontSize = 12.sp, color = MaterialTheme.colorScheme.outline,
                                     )
                                 }
@@ -272,7 +273,7 @@ class MainActivity : ComponentActivity() {
             val data = JSONObject().put("line", item.line).put("text", item.raw)
             AlertDialog(
                 onDismissRequest = { menu = null },
-                title = { Text("Zadanie") },
+                title = { Text(stringResource(R.string.task)) },
                 text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
                 confirmButton = {
                     TextButton(
@@ -281,12 +282,12 @@ class MainActivity : ComponentActivity() {
                             if (text.trim() != item.raw) act(list.id, "edit", JSONObject(data.toString()).put("new", text.trim()))
                             menu = null
                         },
-                    ) { Text("Zapisz") }
+                    ) { Text(stringResource(R.string.save)) }
                 },
                 dismissButton = {
                     TextButton(onClick = { act(list.id, "delete", data); menu = null }) {
                         Icon(Icons.Filled.Delete, null)
-                        Text("Usuń")
+                        Text(stringResource(R.string.delete))
                     }
                 },
             )
@@ -318,13 +319,13 @@ class MainActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     name, { name = it }, Modifier.weight(1f).focusRequester(focusRequester),
-                    placeholder = { Text(if (list.dated) "Nazwa" else "Dodaj do: ${list.title}") },
+                    placeholder = { Text(if (list.dated) stringResource(R.string.name) else stringResource(R.string.add_to, list.title)) },
                     singleLine = true, enabled = online,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                 )
                 if (!list.dated) {
-                    IconButton(onClick = { submit() }, enabled = online && name.isNotBlank()) { Icon(Icons.Filled.Add, "Dodaj") }
+                    IconButton(onClick = { submit() }, enabled = online && name.isNotBlank()) { Icon(Icons.Filled.Add, stringResource(R.string.add)) }
                 }
             }
             if (list.dated) {
@@ -333,7 +334,7 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Start")
+                    Text(stringResource(R.string.start))
                     OutlinedButton(onClick = {
                         DatePickerDialog(ctx, { _, y, m, d -> start = LocalDate.of(y, m + 1, d) },
                             start.year, start.monthValue - 1, start.dayOfMonth).show()
@@ -343,9 +344,9 @@ class MainActivity : ComponentActivity() {
                         weeks, { v -> weeks = v.filter(Char::isDigit).take(3) }, Modifier.width(72.dp),
                         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
-                    Text("tyg.")
+                    Text(stringResource(R.string.weeks_short))
                     Spacer(Modifier.weight(1f))
-                    Button(onClick = { submit() }, enabled = online && name.isNotBlank()) { Text("Dodaj") }
+                    Button(onClick = { submit() }, enabled = online && name.isNotBlank()) { Text(stringResource(R.string.add)) }
                 }
             }
         }
@@ -361,8 +362,8 @@ fun SetupScreen(onDone: () -> Unit) {
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(24.dp).padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Adres serwera", style = MaterialTheme.typography.headlineSmall)
-        Text("Adres strony todo-web, np. http://serwer:8770 (przez Tailscale).", color = MaterialTheme.colorScheme.outline)
+        Text(stringResource(R.string.server_address), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.server_help), color = MaterialTheme.colorScheme.outline)
         OutlinedTextField(
             url, { url = it.trim() }, Modifier.fillMaxWidth(), singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -376,7 +377,7 @@ fun SetupScreen(onDone: () -> Unit) {
                     try {
                         val lists = Repo.parse(Repo.request("$u/api/lists"))
                         if (lists.isEmpty()) {
-                            msg = "Serwer odpowiedział, ale bez list"
+                            msg = ctx.getString(R.string.server_no_lists)
                         } else {
                             Repo.setUrl(ctx, u)
                             Repo.schedule(ctx)
@@ -384,12 +385,12 @@ fun SetupScreen(onDone: () -> Unit) {
                             onDone()
                         }
                     } catch (e: java.io.IOException) {
-                        msg = Repo.message(e)
+                        msg = Repo.message(ctx, e)
                     }
                     busy = false
                 }
-            }) { Text(if (busy) "Sprawdzam…" else "Zapisz") }
-            if (Repo.url(ctx).isNotEmpty()) OutlinedButton(onClick = onDone) { Text("Anuluj") }
+            }) { Text(stringResource(if (busy) R.string.checking else R.string.save)) }
+            if (Repo.url(ctx).isNotEmpty()) OutlinedButton(onClick = onDone) { Text(stringResource(R.string.cancel)) }
         }
         CoverOrder()
     }
@@ -410,15 +411,15 @@ fun CoverOrder() {
         scope.launch { Repo.setCoverOrder(ctx, order.map { it.id }) }
     }
     Spacer(Modifier.padding(top = 12.dp))
-    Text("Kolejność na ekranie zewnętrznym", style = MaterialTheme.typography.titleMedium)
-    Text("Pierwsza lista jest pokazywana na starcie, stuknięcie tytułu widżetu przechodzi do następnej.",
+    Text(stringResource(R.string.cover_order), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.cover_order_help),
         color = MaterialTheme.colorScheme.outline)
     order.forEachIndexed { i, l ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${i + 1}. ${l.title}", Modifier.weight(1f))
-            IconButton(onClick = { move(i, -1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, "W górę") }
+            IconButton(onClick = { move(i, -1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) }
             IconButton(onClick = { move(i, 1) }, enabled = i < order.lastIndex) {
-                Icon(Icons.Filled.KeyboardArrowDown, "W dół")
+                Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down))
             }
         }
     }

@@ -35,9 +35,22 @@ data class Item(
     val raw: String,           // exactly as in the file (needed by toggle/delete/edit)
     val dueText: String?,      // next-step date, dd.MM.yyyy
     val status: String?,       // future / green / yellow / red
-    val startText: String?,
+    val startText: String?,    // older servers: start date and Polish wording, used only if start is missing
     val span: String?,         // "6 tyg."
-)
+    val start: String? = null, // start date, yyyy-MM-dd (dated items with an offset)
+    val spanN: Int = 0,        // offset: spanN weeks (spanUnit "w") or days ("d")
+    val spanUnit: String? = null,
+) {
+    /** "start 10.10.2026 · +6 weeks", in the app's language. */
+    fun startLine(c: Context): String? = when {
+        start != null -> c.getString(R.string.start_line, start.split("-").reversed().joinToString("."), spanText(c))
+        startText != null -> "start $startText · +$span"
+        else -> null
+    }
+
+    private fun spanText(c: Context) =
+        c.resources.getQuantityString(if (spanUnit == "w") R.plurals.weeks else R.plurals.days, spanN, spanN)
+}
 
 data class TodoList(val id: String, val title: String, val dated: Boolean, val items: List<Item>) {
     val open get() = items.count { it.kind == "task" && !it.done }
@@ -48,7 +61,7 @@ data class Snapshot(val lists: List<TodoList>, val online: Boolean, val error: S
 
 class HttpError(val code: Int, msg: String) : IOException(msg)
 
-/** Talks to todo-web (`/api/lists`, `/api/<list>/<action>`), caches the last answer for offline use and widgets. */
+/** Talks to listy-web (`/api/lists`, `/api/<list>/<action>`), caches the last answer for offline use and widgets. */
 object Repo {
     private const val PREFS = "listy"
     private val mutex = Mutex()
@@ -79,7 +92,7 @@ object Repo {
         return try {
             store(c, request(url(c) + "/api/lists"), online = true)
         } catch (e: IOException) {
-            store(c, null, online = false, error = message(e))
+            store(c, null, online = false, error = message(c, e))
         }
     }
 
@@ -92,17 +105,16 @@ object Repo {
         } catch (e: HttpError) {
             // 409: list changed under us, 400: bad input; either way show the fresh lists
             val s = refresh(c)
-            if (e.code == 409) s else s.copy(error = message(e)).also { _state.value = it }
+            if (e.code == 409) s else s.copy(error = message(c, e)).also { _state.value = it }
         } catch (e: IOException) {
-            store(c, null, online = false, error = message(e))
+            store(c, null, online = false, error = message(c, e))
         }
     }
 
-    fun message(e: IOException) = when {
-        e is HttpError && e.code == 403 ->
-            "Serwer odrzucił adres (403): dodaj tę nazwę do allowed_hosts w web.json"
-        e is HttpError -> "Błąd serwera (${e.code})"
-        else -> "Brak połączenia z serwerem"
+    fun message(c: Context, e: IOException): String = when {
+        e is HttpError && e.code == 403 -> c.getString(R.string.error_403)
+        e is HttpError -> c.getString(R.string.error_http, e.code)
+        else -> c.getString(R.string.no_connection)
     }
 
     private suspend fun store(c: Context, json: String?, online: Boolean, error: String? = null): Snapshot {
@@ -129,7 +141,7 @@ object Repo {
         }
     }
 
-    /** GET (body == null) or POST with the headers todo-web requires. */
+    /** GET (body == null) or POST with the headers listy-web requires. */
     suspend fun request(url: String, body: String? = null): String = withContext(Dispatchers.IO) {
         if (!url.startsWith("http")) throw IOException("no url")
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -173,6 +185,9 @@ object Repo {
                         status = it.optString("status").ifEmpty { null },
                         startText = it.optString("startText").ifEmpty { null },
                         span = it.optString("span").ifEmpty { null },
+                        start = it.optString("start").ifEmpty { null },
+                        spanN = it.optInt("spanN"),
+                        spanUnit = it.optString("spanUnit").ifEmpty { null },
                     )
                 },
             )

@@ -1,4 +1,4 @@
-// One list per window. The Rust side polls todo-web and sends "lists" events to every window.
+// One list per window. The Rust side polls listy-web and sends "lists" events to every window.
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const ID = window.LIST_ID;

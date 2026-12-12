@@ -1,0 +1,157 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the listy-plasmoid package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: listy-plasmoid\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: 2026-12-12 20:40+0100\n"
+"Last-Translator: Listy\n"
+"Language-Team: Polish\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: ../contents/config/config.qml:6
+msgid "List"
+msgstr "Lista"
+
+#: ../contents/ui/configGeneral.qml:23
+msgid "Connecting…"
+msgstr "Łączenie…"
+
+#: ../contents/ui/configGeneral.qml:32
+msgid "This doesn't look like a Listy server"
+msgstr "To nie wygląda na serwer Listy"
+
+#: ../contents/ui/configGeneral.qml:34
+msgid ""
+"The server refused (403): add this host name to allowed_hosts in web.json"
+msgstr "Serwer odmówił (403): dodaj tę nazwę do allowed_hosts w web.json"
+
+#: ../contents/ui/configGeneral.qml:36
+msgid "Can't reach the server"
+msgstr "Brak połączenia z serwerem"
+
+#: ../contents/ui/configGeneral.qml:36
+msgid "Can't reach the server (HTTP %1)"
+msgstr "Brak połączenia z serwerem (HTTP %1)"
+
+#: ../contents/ui/configGeneral.qml:47
+msgid "Listy server:"
+msgstr "Serwer Listy:"
+
+#: ../contents/ui/configGeneral.qml:48
+msgid "empty = local file, e.g. http://myserver:8770"
+msgstr "puste = plik lokalny, np. http://mojserwer:8770"
+
+#: ../contents/ui/configGeneral.qml:54
+msgid "List:"
+msgstr "Lista:"
+
+#: ../contents/ui/configGeneral.qml:72
+msgid "File:"
+msgstr "Plik:"
+
+#: ../contents/ui/configGeneral.qml:74
+msgid "empty = ~/todo.md (full path)"
+msgstr "puste = ~/todo.md (pełna ścieżka)"
+
+#: ../contents/ui/configGeneral.qml:79
+msgid "Dated items:"
+msgstr "Pozycje z datą:"
+
+#: ../contents/ui/configGeneral.qml:81
+msgid "Add form with start date + weeks"
+msgstr "Formularz z datą startu + tygodnie"
+
+#: ../contents/ui/configGeneral.qml:85
+msgid "Default weeks:"
+msgstr "Domyślnie tygodni:"
+
+#: ../contents/ui/configGeneral.qml:91
+msgid "With a server set, dated lists come from the server's settings."
+msgstr "Przy ustawionym serwerze listy z datami wynikają z ustawień serwera."
+
+#: ../contents/ui/main.qml:31
+msgid "Todo"
+msgstr "Zadania"
+
+#: ../contents/ui/main.qml:41
+msgctxt "waiting period"
+msgid "%1 week"
+msgid_plural "%1 weeks"
+msgstr[0] "%1 tydzień"
+msgstr[1] "%1 tygodnie"
+msgstr[2] "%1 tygodni"
+
+#: ../contents/ui/main.qml:42
+msgctxt "waiting period"
+msgid "%1 day"
+msgid_plural "%1 days"
+msgstr[0] "%1 dzień"
+msgstr[1] "%1 dni"
+msgstr[2] "%1 dni"
+
+#: ../contents/ui/main.qml:45
+msgctxt "start date · waiting period"
+msgid "start %1 · +%2"
+msgstr "start %1 · +%2"
+
+#: ../contents/ui/main.qml:142
+msgid "offline"
+msgstr "offline"
+
+#: ../contents/ui/main.qml:144
+msgid "Server unreachable, showing the last known list (read-only)"
+msgstr "Serwer niedostępny, pokazuję ostatni znany stan (tylko do odczytu)"
+
+#: ../contents/ui/main.qml:151
+msgid "Remove done items"
+msgstr "Usuń zrobione"
+
+#: ../contents/ui/main.qml:159
+msgid "Open the list file in an editor"
+msgstr "Otwórz plik listy w edytorze"
+
+#: ../contents/ui/main.qml:159
+msgid "Open the web page"
+msgstr "Otwórz stronę"
+
+#: ../contents/ui/main.qml:253
+msgid "Delete"
+msgstr "Usuń"
+
+#: ../contents/ui/main.qml:261
+msgid "Nothing to do"
+msgstr "Nic do zrobienia"
+
+#: ../contents/ui/main.qml:270
+msgid "Add item and press Enter"
+msgstr "Dodaj i naciśnij Enter"
+
+#: ../contents/ui/main.qml:270
+msgid "Name (Enter = add)"
+msgstr "Nazwa (Enter = dodaj)"
+
+#: ../contents/ui/main.qml:277
+msgid "Start"
+msgstr "Start"
+
+#: ../contents/ui/main.qml:282
+msgctxt "date format hint, keep the order day.month.year"
+msgid "dd.mm.yyyy"
+msgstr "dd.mm.rrrr"
+
+#: ../contents/ui/main.qml:293
+msgctxt "weeks, short"
+msgid "wk"
+msgstr "tyg."
+
+#: ../contents/ui/main.qml:295
+msgid "Add"
+msgstr "Dodaj"

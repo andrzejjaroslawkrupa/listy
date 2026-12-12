@@ -11,7 +11,7 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
     readonly property string home: String(StandardPaths.writableLocation(StandardPaths.HomeLocation)).replace(/^file:\/\//, "")
-    // server mode: with a todo-web URL set, the list comes over HTTP (e.g. Tailscale) instead of a local file
+    // server mode: with a listy-web URL set, the list comes over HTTP (e.g. Tailscale) instead of a local file
     readonly property string url: String(Plasmoid.configuration.url || "").trim().replace(/\/+$/, "")
     readonly property bool remote: url.length > 0
     readonly property string listId: Plasmoid.configuration.list || ""
@@ -22,21 +22,32 @@ PlasmoidItem {
     onUrlChanged: reset()
     onListIdChanged: reset()
     readonly property string file: Plasmoid.configuration.file || (home + "/todo.md")
-    // the widget ships its own copy of todo.py (contents/code), so it needs nothing else installed
-    readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("../code/todo.py")).replace(/^file:\/\//, ""))
-    readonly property string tool: "TODO_FILE=" + q(file) + " python3 " + q(script)
+    // the widget ships its own copy of listy.py (contents/code), so it needs nothing else installed
+    readonly property string script: decodeURIComponent(String(Qt.resolvedUrl("../code/listy.py")).replace(/^file:\/\//, ""))
+    readonly property string tool: "LISTY_FILE=" + q(file) + " python3 " + q(script)
     onFileChanged: reset()
     readonly property bool dated: remote ? serverDated : Plasmoid.configuration.dated
     property var items: []
-    readonly property string title: (items.length && items[0].kind === "title") ? items[0].text : "Todo"
+    readonly property string title: (items.length && items[0].kind === "title") ? items[0].text : i18n("Todo")
     property string lastJson: ""
     property int seq: 0
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.DefaultBackground | PlasmaCore.Types.ConfigurableBackground
 
+    // "start 10.10.2026 · +6 weeks"; servers older than the neutral fields only send Polish text
+    function dmy(iso) { return iso.split("-").reverse().join(".") }
+    function spanText(it) {
+        return it.spanUnit === "w" ? i18ncp("waiting period", "%1 week", "%1 weeks", it.spanN)
+                                   : i18ncp("waiting period", "%1 day", "%1 days", it.spanN)
+    }
+    function startLine(it) {
+        return it.start ? i18nc("start date · waiting period", "start %1 · +%2", dmy(it.start), spanText(it))
+                        : "start " + it.startText + " · +" + it.span
+    }
+    function fromText(it) { return it.start ? dmy(it.start) + " + " + spanText(it) : (it.from || "") }
     function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
-    function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }
+    function q(s) { return "'" + String(s).split("'").join("'\\''") + "'" }
     function run(args) {
         seq++
         exec.connectSource(tool + " " + args + " #" + seq)
@@ -128,16 +139,16 @@ PlasmoidItem {
             }
             PC3.Label {
                 visible: root.remote && !root.online
-                text: "offline"
+                text: i18n("offline")
                 color: Kirigami.Theme.negativeTextColor
-                PC3.ToolTip.text: "Server unreachable, showing the last known list (read-only)"
+                PC3.ToolTip.text: i18n("Server unreachable, showing the last known list (read-only)")
                 PC3.ToolTip.visible: offHover.hovered
                 HoverHandler { id: offHover }
             }
             PC3.ToolButton {
                 icon.name: "edit-clear-history"
                 display: PC3.AbstractButton.IconOnly
-                text: "Remove done items"
+                text: i18n("Remove done items")
                 PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
                 enabled: !root.remote || root.online
                 onClicked: root.clearDone()
@@ -145,7 +156,7 @@ PlasmoidItem {
             PC3.ToolButton {
                 icon.name: root.remote ? "internet-web-browser" : "document-edit"
                 display: PC3.AbstractButton.IconOnly
-                text: root.remote ? "Open the web page" : "Open todo.md in editor"
+                text: root.remote ? i18n("Open the web page") : i18n("Open the list file in an editor")
                 PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
                 onClicked: Qt.openUrlExternally(root.remote ? root.url : "file://" + root.file)
             }
@@ -195,8 +206,8 @@ PlasmoidItem {
                         topPadding: row.modelData.kind === "task" ? Math.max(0, (cb.implicitHeight - fm.height) / 2) : 0
                         FontMetrics { id: fm; font: label.font }
                         textFormat: Text.StyledText
-                        text: root.esc(row.modelData.text) + (row.modelData.startText
-                              ? "<br><small>start " + row.modelData.startText + " · +" + root.esc(row.modelData.span) + "</small>" : "")
+                        text: root.esc(row.modelData.text) + (row.modelData.start || row.modelData.startText
+                              ? "<br><small>" + root.esc(root.startLine(row.modelData)) + "</small>" : "")
                         wrapMode: Text.Wrap
                         font.bold: row.modelData.kind === "heading"
                         font.strikeout: !!row.modelData.done
@@ -228,8 +239,8 @@ PlasmoidItem {
                             opacity: pill.st === "done" ? 0.5 : 1
                         }
                         HoverHandler { id: pillHover }
-                        PC3.ToolTip.text: row.modelData.from ? row.modelData.from + " = " + row.modelData.dueText : row.modelData.dueText || ""
-                        PC3.ToolTip.visible: pillHover.hovered && !!row.modelData.from
+                        PC3.ToolTip.text: root.fromText(row.modelData) ? root.fromText(row.modelData) + " = " + row.modelData.dueText : row.modelData.dueText || ""
+                        PC3.ToolTip.visible: pillHover.hovered && !!root.fromText(row.modelData)
                     }
                     PC3.ToolButton {
                         id: del
@@ -239,7 +250,7 @@ PlasmoidItem {
                         visible: row.modelData.kind === "task" && hover.hovered
                         icon.name: "edit-delete-remove"
                         display: PC3.AbstractButton.IconOnly
-                        text: "Delete"
+                        text: i18n("Delete")
                         onClicked: root.remove(row.modelData)
                     }
                 }
@@ -247,7 +258,7 @@ PlasmoidItem {
                     anchors.centerIn: parent
                     width: parent.width - Kirigami.Units.gridUnit * 2
                     visible: list.count === 0 || (list.count === 1 && root.items[0].kind === "title")
-                    text: "Nothing to do"
+                    text: i18n("Nothing to do")
                 }
             }
         }
@@ -256,19 +267,19 @@ PlasmoidItem {
             id: input
             Layout.fillWidth: true
             enabled: !root.remote || root.online
-            placeholderText: root.dated ? "Nazwa (Enter = dodaj)" : "Add item and press Enter"
+            placeholderText: root.dated ? i18n("Name (Enter = add)") : i18n("Add item and press Enter")
             onAccepted: rep.submit()
             onActiveFocusChanged: if (activeFocus && !text.length) startField.text = rep.today()
         }
         RowLayout {
             visible: root.dated
             Layout.fillWidth: true
-            PC3.Label { text: "Start" }
+            PC3.Label { text: i18n("Start") }
             PC3.TextField {
                 id: startField
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                 text: rep.today()
-                placeholderText: "dd.mm.rrrr"
+                placeholderText: i18nc("date format hint, keep the order day.month.year", "dd.mm.yyyy")
                 color: rep.parseDate(text) ? Kirigami.Theme.textColor : Kirigami.Theme.negativeTextColor
                 onAccepted: rep.submit()
             }
@@ -279,9 +290,9 @@ PlasmoidItem {
                 value: Plasmoid.configuration.defaultWeeks
                 editable: true
             }
-            PC3.Label { text: "tyg."; Layout.fillWidth: true }
+            PC3.Label { text: i18nc("weeks, short", "wk"); Layout.fillWidth: true }
             PC3.Button {
-                text: "Dodaj"
+                text: i18n("Add")
                 icon.name: "list-add"
                 enabled: input.text.trim().length > 0 && !!rep.parseDate(startField.text)
                 onClicked: rep.submit()

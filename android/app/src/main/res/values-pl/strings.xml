@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Lista</string>
+    <string name="widget_description">Jedna lista do odhaczania – wybierasz którą</string>
+    <string name="cover_widget_name">Lista (ekran zewnętrzny)</string>
+    <string name="cover_widget_description">Lista na ekranie zewnętrznym – stuknij tytuł, by zmienić listę</string>
+
+    <string name="clear_done">Usuń zrobione</string>
+    <string name="server_address">Adres serwera</string>
+    <string name="no_connection">Brak połączenia z serwerem</string>
+    <string name="loading">Wczytywanie…</string>
+    <string name="no_saved_lists">Brak zapisanych list</string>
+    <string name="nothing_to_do">Nic do zrobienia</string>
+    <string name="task">Zadanie</string>
+    <string name="save">Zapisz</string>
+    <string name="delete">Usuń</string>
+    <string name="name">Nazwa</string>
+    <string name="add_to">Dodaj do: %1$s</string>
+    <string name="add">Dodaj</string>
+    <string name="start">Start</string>
+    <string name="weeks_short">tyg.</string>
+    <string name="server_help">Adres serwera Listy, np. http://mojserwer:8770 (przez Tailscale).</string>
+    <string name="server_no_lists">Serwer odpowiedział, ale bez list</string>
+    <string name="checking">Sprawdzam…</string>
+    <string name="cancel">Anuluj</string>
+    <string name="cover_order">Kolejność na ekranie zewnętrznym</string>
+    <string name="cover_order_help">Pierwsza lista jest pokazywana na starcie, stuknięcie tytułu widżetu przechodzi do następnej.</string>
+    <string name="move_up">W górę</string>
+    <string name="move_down">W dół</string>
+    <string name="error_403">Serwer odrzucił adres (403): dodaj tę nazwę do allowed_hosts w web.json</string>
+    <string name="error_http">Błąd serwera (%1$d)</string>
+    <string name="which_list">Którą listę pokazać?</string>
+    <plurals name="open_items">
+        <item quantity="one">%1$d otwarte</item>
+        <item quantity="few">%1$d otwarte</item>
+        <item quantity="many">%1$d otwartych</item>
+        <item quantity="other">%1$d otwartych</item>
+    </plurals>
+    <string name="widget_setup">Otwórz aplikację i podaj adres serwera</string>
+    <string name="widget_no_list">Brak listy – stuknij, by odświeżyć</string>
+    <string name="offline">offline</string>
+    <string name="start_line">start %1$s · +%2$s</string>
+    <plurals name="weeks">
+        <item quantity="one">%1$d tydzień</item>
+        <item quantity="few">%1$d tygodnie</item>
+        <item quantity="many">%1$d tygodni</item>
+        <item quantity="other">%1$d tygodnia</item>
+    </plurals>
+    <plurals name="days">
+        <item quantity="one">%1$d dzień</item>
+        <item quantity="few">%1$d dni</item>
+        <item quantity="many">%1$d dni</item>
+        <item quantity="other">%1$d dnia</item>
+    </plurals>
+</resources>

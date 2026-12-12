@@ -86,7 +86,7 @@ pub fn tr(key: &str) -> &'static str {
             "The server refused (403): add this name to allowed_hosts in web.json",
             "Serwer odmówił (403): dodaj tę nazwę do allowed_hosts w web.json",
         ),
-        "not_todo_web" => ("This doesn't look like todo-web (HTTP {0})", "To nie wygląda na todo-web (HTTP {0})"),
+        "not_listy_web" => ("This doesn't look like listy-web (HTTP {0})", "To nie wygląda na listy-web (HTTP {0})"),
         "no_connection" => ("Can't connect: {0}", "Brak połączenia: {0}"),
         _ => ("?", "?"),
     };

@@ -1,0 +1,156 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the listy-plasmoid package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: listy-plasmoid\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: ../contents/config/config.qml:6
+msgid "List"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:23
+msgid "Connecting…"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:32
+msgid "This doesn't look like a Listy server"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:34
+msgid ""
+"The server refused (403): add this host name to allowed_hosts in web.json"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:36
+msgid "Can't reach the server"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:36
+msgid "Can't reach the server (HTTP %1)"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:47
+msgid "Listy server:"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:48
+msgid "empty = local file, e.g. http://myserver:8770"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:54
+msgid "List:"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:72
+msgid "File:"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:74
+msgid "empty = ~/todo.md (full path)"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:79
+msgid "Dated items:"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:81
+msgid "Add form with start date + weeks"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:85
+msgid "Default weeks:"
+msgstr ""
+
+#: ../contents/ui/configGeneral.qml:91
+msgid "With a server set, dated lists come from the server's settings."
+msgstr ""
+
+#: ../contents/ui/main.qml:31
+msgid "Todo"
+msgstr ""
+
+#: ../contents/ui/main.qml:41
+msgctxt "waiting period"
+msgid "%1 week"
+msgid_plural "%1 weeks"
+msgstr[0] ""
+msgstr[1] ""
+
+#: ../contents/ui/main.qml:42
+msgctxt "waiting period"
+msgid "%1 day"
+msgid_plural "%1 days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: ../contents/ui/main.qml:45
+msgctxt "start date · waiting period"
+msgid "start %1 · +%2"
+msgstr ""
+
+#: ../contents/ui/main.qml:142
+msgid "offline"
+msgstr ""
+
+#: ../contents/ui/main.qml:144
+msgid "Server unreachable, showing the last known list (read-only)"
+msgstr ""
+
+#: ../contents/ui/main.qml:151
+msgid "Remove done items"
+msgstr ""
+
+#: ../contents/ui/main.qml:159
+msgid "Open the list file in an editor"
+msgstr ""
+
+#: ../contents/ui/main.qml:159
+msgid "Open the web page"
+msgstr ""
+
+#: ../contents/ui/main.qml:253
+msgid "Delete"
+msgstr ""
+
+#: ../contents/ui/main.qml:261
+msgid "Nothing to do"
+msgstr ""
+
+#: ../contents/ui/main.qml:270
+msgid "Add item and press Enter"
+msgstr ""
+
+#: ../contents/ui/main.qml:270
+msgid "Name (Enter = add)"
+msgstr ""
+
+#: ../contents/ui/main.qml:277
+msgid "Start"
+msgstr ""
+
+#: ../contents/ui/main.qml:282
+msgctxt "date format hint, keep the order day.month.year"
+msgid "dd.mm.yyyy"
+msgstr ""
+
+#: ../contents/ui/main.qml:293
+msgctxt "weeks, short"
+msgid "wk"
+msgstr ""
+
+#: ../contents/ui/main.qml:295
+msgid "Add"
+msgstr ""

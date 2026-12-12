@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- todo-web is plain HTTP on a private (Tailscale) address; Tailscale already encrypts the traffic -->
+<!-- listy-web is plain HTTP on a private (Tailscale) address; Tailscale already encrypts the traffic -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

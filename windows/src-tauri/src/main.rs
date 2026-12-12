@@ -1,5 +1,5 @@
-// Listy: desktop todo lists for Windows. One frameless window per list that sits on the desktop
-// (behind other windows), like the Plasma widget. All data comes from todo-web over HTTP:
+// Listy: todo lists on the Windows desktop. One frameless window per list that sits on the desktop
+// (behind other windows), like the Plasma widget. All data comes from listy-web over HTTP:
 // one background thread polls GET /api/lists every 3 s and pushes the result to every window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -50,7 +50,7 @@ struct ListCfg {
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 struct Config {
-    /// todo-web address, e.g. http://myserver:8770
+    /// listy-web address, e.g. http://myserver:8770
     #[serde(default)]
     url: String,
     /// windows can't be moved or resized
@@ -453,7 +453,7 @@ fn get_server(app: AppHandle) -> String {
     st(&app).cfg.lock().unwrap().url.clone()
 }
 
-/// Check the address answers like todo-web, then use it.
+/// Check the address answers like listy-web, then use it.
 #[tauri::command]
 async fn set_server(app: AppHandle, url: String) -> Result<(), String> {
     let mut url = url.trim().trim_end_matches('/').to_string();
@@ -471,7 +471,7 @@ async fn set_server(app: AppHandle, url: String) -> Result<(), String> {
     let lists = match res {
         Ok((200, v)) if v.is_array() => v,
         Ok((403, _)) => return Err(tr("forbidden").into()),
-        Ok((code, _)) => return Err(tr1("not_todo_web", code)),
+        Ok((code, _)) => return Err(tr1("not_listy_web", code)),
         Err(e) => return Err(tr1("no_connection", e)),
     };
     let s = st(&app);

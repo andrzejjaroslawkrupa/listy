@@ -40,15 +40,24 @@ jobs:
       - uses: actions/checkout@v5
       - name: JSON manifests
         run: |
-          for f in plasmoid/metadata.json web/manifest.json ha/custom_components/desktop_todo/manifest.json; do
+          for f in plasmoid/metadata.json web/manifest.json ha/custom_components/listy/manifest.json; do
             python -m json.tool "$f" > /dev/null && echo "ok $f"
           done
       - name: XML config
         run: python -c "import xml.dom.minidom,sys; xml.dom.minidom.parse('plasmoid/contents/config/main.xml'); print('ok main.xml')"
-      - name: Widget's bundled todo.py matches todo.py
-        run: cmp todo.py plasmoid/contents/code/todo.py
+      - name: Widget's bundled listy.py matches listy.py
+        run: cmp listy.py plasmoid/contents/code/listy.py
       - name: Shell scripts
-        run: shellcheck install.sh
+        run: shellcheck install.sh plasmoid/translate/build.sh
+      - name: Widget translations up to date (run plasmoid/translate/build.sh after changing i18n texts)
+        run: |
+          sudo apt-get install -y -qq gettext > /dev/null
+          plasmoid/translate/build.sh
+          git diff --exit-code -- plasmoid
+      - name: JavaScript syntax (web page, Windows app)
+        run: |
+          python -c "import re; open('/tmp/web.js','w').write(re.search(r'<script>(.*)</script>', open('web/index.html').read(), re.S).group(1))"
+          for f in /tmp/web.js windows/ui/*.js; do node --check "$f" && echo "ok $f"; done
       - name: QML syntax
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq qt6-declarative-dev-tools > /dev/null
@@ -141,15 +150,15 @@ jobs:
       - name: Build packages
         run: |
           mkdir -p dist
-          (cd plasmoid && zip -qr ../dist/desktop-todo.plasmoid .)
-          (cd ha/custom_components && zip -qr ../../dist/desktop_todo-ha.zip desktop_todo -x '*/__pycache__/*')
-          tar czf dist/desktop-todo-web.tar.gz todo.py todo-web.py todo-web.service install.sh web
+          (cd plasmoid && zip -qr ../dist/listy.plasmoid .)
+          (cd ha/custom_components && zip -qr ../../dist/listy-ha.zip listy -x '*/__pycache__/*')
+          tar czf dist/listy-web.tar.gz listy.py listy-web.py listy-web.service install.sh web
           cp windows-dist/*.exe dist/
           cp android-dist/*.apk dist/
           ls -l dist
       - uses: actions/upload-artifact@v5
         with:
-          name: desktop-todo
+          name: listy
           path: dist/
       - name: GitHub release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')

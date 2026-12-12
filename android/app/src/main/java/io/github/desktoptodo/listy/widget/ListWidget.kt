@@ -96,7 +96,7 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
         ) {
             Row(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    list?.title ?: "Listy",
+                    list?.title ?: context.getString(R.string.app_name),
                     GlanceModifier.defaultWeight().clickable(
                         if (cover) actionRunCallback<NextListAction>() else actionStartActivity(open),
                     ),
@@ -107,7 +107,7 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
                     Text(" ${list.open}", style = TextStyle(color = fg, fontSize = 13.sp))
                 }
                 if (!online) {
-                    Text(" offline", style = TextStyle(color = ColorProvider(Color(0xFFC62828)), fontSize = 12.sp))
+                    Text(" " + context.getString(R.string.offline), style = TextStyle(color = ColorProvider(Color(0xFFC62828)), fontSize = 12.sp))
                 }
                 if (list != null && list.anyDone) {
                     Icon(R.drawable.ic_clear_done, fg, actionRunCallback<ClearAction>(actionParametersOf(P_LIST to list.id)))
@@ -119,14 +119,13 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
             }
             when {
                 list == null -> Text(
-                    if (Repo.url(context).isEmpty()) "Otwórz aplikację i podaj adres serwera"
-                    else "Brak listy – stuknij, by odświeżyć",
+                    context.getString(if (Repo.url(context).isEmpty()) R.string.widget_setup else R.string.widget_no_list),
                     GlanceModifier.clickable(actionRunCallback<RefreshAction>()),
                     style = TextStyle(color = fg),
                 )
-                list.items.isEmpty() -> Text("Nic do zrobienia", style = TextStyle(color = fg, fontSize = 14.sp))
+                list.items.isEmpty() -> Text(context.getString(R.string.nothing_to_do), style = TextStyle(color = fg, fontSize = 14.sp))
                 else -> LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(list.items, itemId = { it.line.toLong() }) { item -> ItemRow(list, item, online) }
+                    items(list.items, itemId = { it.line.toLong() }) { item -> ItemRow(context, list, item, online) }
                 }
             }
         }
@@ -142,7 +141,7 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
     }
 
     @Composable
-    private fun ItemRow(list: TodoList, item: Item, online: Boolean) {
+    private fun ItemRow(context: Context, list: TodoList, item: Item, online: Boolean) {
         val fg = GlanceTheme.colors.onSurface
         when (item.kind) {
             "task" -> {
@@ -160,9 +159,9 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
                             ),
                             maxLines = 2,
                         )
-                        if (item.startText != null) {
+                        item.startLine(context)?.let { line ->
                             Text(
-                                "start ${item.startText} · +${item.span}",
+                                line,
                                 style = TextStyle(color = GlanceTheme.colors.outline, fontSize = 11.sp),
                             )
                         }

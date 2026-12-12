@@ -7,7 +7,7 @@ import threading
 import unittest
 
 HERE = os.path.dirname(__file__)
-spec = importlib.util.spec_from_file_location("todo_web", os.path.join(HERE, "..", "todo-web.py"))
+spec = importlib.util.spec_from_file_location("listy_web", os.path.join(HERE, "..", "listy-web.py"))
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
 

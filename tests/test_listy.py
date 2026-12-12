@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import todo  # noqa: E402
+import listy as todo  # noqa: E402
 
 D = datetime.date
 

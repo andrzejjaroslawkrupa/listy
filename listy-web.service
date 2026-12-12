@@ -1,4 +1,4 @@
-# Template: install.sh fills in @USER@ and @DIR@. Address, port and lists come from ~/.config/desktop-todo/web.json.
+# Template: install.sh fills in @USER@ and @DIR@. Address, port and lists come from ~/.config/listy/web.json.
 [Unit]
 Description=Todo lists web page
 After=network-online.target
@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 User=@USER@
 Group=@USER@
-ExecStart=/usr/bin/python3 @DIR@/todo-web.py
+ExecStart=/usr/bin/python3 @DIR@/listy-web.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

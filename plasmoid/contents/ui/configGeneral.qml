@@ -20,7 +20,7 @@ KCM.SimpleKCM {
         const u = urlField.text.trim().replace(/\/+$/, "")
         lists = []
         if (!u) { status = ""; return }
-        status = "Connecting…"
+        status = i18n("Connecting…")
         const xhr = new XMLHttpRequest()
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return
@@ -29,11 +29,11 @@ KCM.SimpleKCM {
                     lists = JSON.parse(xhr.responseText).map(l => ({ id: l.id, title: l.title + "  (" + l.id + ")" }))
                     status = ""
                     if (!lists.some(l => l.id === page.cfg_list) && lists.length) page.cfg_list = lists[0].id
-                } catch (e) { status = "This doesn't look like todo-web" }
+                } catch (e) { status = i18n("This doesn't look like a Listy server") }
             } else if (xhr.status === 403) {
-                status = "The server refused (403): add this host name to allowed_hosts in web.json"
+                status = i18n("The server refused (403): add this host name to allowed_hosts in web.json")
             } else {
-                status = "Can't reach the server" + (xhr.status ? " (HTTP " + xhr.status + ")" : "")
+                status = xhr.status ? i18n("Can't reach the server (HTTP %1)", xhr.status) : i18n("Can't reach the server")
             }
         }
         xhr.open("GET", u + "/api/lists")
@@ -44,14 +44,14 @@ KCM.SimpleKCM {
     Kirigami.FormLayout {
         QQC2.TextField {
             id: urlField
-            Kirigami.FormData.label: "todo-web server:"
-            placeholderText: "empty = local file, e.g. http://myserver:8770"
+            Kirigami.FormData.label: i18n("Listy server:")
+            placeholderText: i18n("empty = local file, e.g. http://myserver:8770")
             implicitWidth: Kirigami.Units.gridUnit * 18
             onEditingFinished: page.load()
         }
         QQC2.ComboBox {
             id: listBox
-            Kirigami.FormData.label: "List:"
+            Kirigami.FormData.label: i18n("List:")
             visible: page.remote
             enabled: page.lists.length > 0
             model: page.lists
@@ -69,26 +69,26 @@ KCM.SimpleKCM {
         }
         QQC2.TextField {
             id: fileField
-            Kirigami.FormData.label: "File:"
+            Kirigami.FormData.label: i18n("File:")
             visible: !page.remote
-            placeholderText: "empty = ~/todo.md (full path)"
+            placeholderText: i18n("empty = ~/todo.md (full path)")
             implicitWidth: Kirigami.Units.gridUnit * 18
         }
         QQC2.CheckBox {
             id: datedBox
-            Kirigami.FormData.label: "Dated items:"
+            Kirigami.FormData.label: i18n("Dated items:")
             visible: !page.remote
-            text: "Add form with start date + weeks"
+            text: i18n("Add form with start date + weeks")
         }
         QQC2.SpinBox {
             id: weeksBox
-            Kirigami.FormData.label: "Default weeks:"
+            Kirigami.FormData.label: i18n("Default weeks:")
             from: 0
             to: 104
         }
         QQC2.Label {
             visible: page.remote
-            text: "With a server set, dated lists come from the server's settings."
+            text: i18n("With a server set, dated lists come from the server's settings.")
             opacity: 0.7
             wrapMode: Text.Wrap
             Layout.maximumWidth: Kirigami.Units.gridUnit * 20

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Web page for the desktop todo lists, for other devices (e.g. over Tailscale).
+"""Listy web page and API, for other devices (e.g. over Tailscale).
 
 Bind it to one private address (e.g. the server's Tailscale IP) so it is unreachable from elsewhere.
 Reads and writes the same files as the Plasma widget and the `todo` CLI.
 
-  todo-web.py [--host IP] [--port 8770] [--config ~/.config/desktop-todo/web.json]
+  listy-web.py [--host IP] [--port 8770] [--config ~/.config/listy/web.json]
 
 Config file (all keys optional):
   {"host": "100.x.y.z", "port": 8770,
@@ -16,9 +16,9 @@ import argparse, json, os, socket, sys, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import todo  # noqa: E402
+import listy as todo  # noqa: E402
 
-CONFIG = os.path.expanduser("~/.config/desktop-todo/web.json")
+CONFIG = os.path.expanduser("~/.config/listy/web.json")
 LISTS = {"todo": os.path.expanduser("~/todo.md")}  # id -> file; order = column order on the page
 DATED = set()  # lists whose add form has start date + weeks
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}  # + the bind address, config names and their *.ts.net forms
@@ -80,7 +80,7 @@ def act(lid, action, data):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "todo-web"
+    server_version = "listy-web"
 
     def log_message(self, fmt, *args):  # quiet: journal only gets errors
         pass
@@ -170,5 +170,5 @@ if __name__ == "__main__":
     a.host = a.host or cfg.get("host", "127.0.0.1")
     a.port = a.port or cfg.get("port", 8770)
     ALLOWED_HOSTS.add(a.host)
-    print(f"todo-web on http://{a.host}:{a.port}", flush=True)
+    print(f"listy-web on http://{a.host}:{a.port}", flush=True)
     Server((a.host, a.port), Handler).serve_forever()
