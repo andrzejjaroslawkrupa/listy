@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -69,6 +69,29 @@
 <main id="lists"></main>
 <div id="status"></div>
 <script>
+// UI text: English unless the browser prefers a language listed here. To add one, copy the "en" block.
+const STRINGS = {
+  en: {
+    noServer: "Can't reach the server", clearDone: "Clear done", name: "Name", addEnter: "Add and press Enter",
+    start: "Start", weeksShort: "wk", add: "Add", nothing: "Nothing to do", del: "Delete",
+    span: (n, u) => u === "w" ? `${n} ${n === 1 ? "week" : "weeks"}` : `${n} ${n === 1 ? "day" : "days"}`,
+  },
+  pl: {
+    noServer: "Brak połączenia z serwerem", clearDone: "Usuń zrobione", name: "Nazwa", addEnter: "Dodaj i naciśnij Enter",
+    start: "Start", weeksShort: "tyg.", add: "Dodaj", nothing: "Nic do zrobienia", del: "Usuń",
+    span: (n, u) => u === "w" ? `${n} tyg.` : `${n} ${n === 1 ? "dzień" : "dni"}`,
+  },
+};
+const LANG = (navigator.languages || [navigator.language]).map(l => (l || "").slice(0, 2).toLowerCase())
+  .find(l => STRINGS[l]) || "en";
+const T = STRINGS[LANG];
+document.documentElement.lang = LANG;
+const dmy = iso => iso.split("-").reverse().join(".");
+// "start 10.10.2026 · +6 weeks"; servers older than the neutral fields only send Polish text
+const startLine = it => it.start ? `${T.start.toLowerCase()} ${dmy(it.start)} · +${T.span(it.spanN, it.spanUnit)}`
+  : `start ${it.startText} · +${it.span}`;
+const fromText = it => it.start ? `${dmy(it.start)} + ${T.span(it.spanN, it.spanUnit)}` : it.from;
+
 const main = document.getElementById("lists");
 const statusEl = document.getElementById("status");
 const cards = {};
@@ -88,17 +111,17 @@ async function post(list, action, body) {
     const d = await r.json();
     if (d.lists) render(d.lists);
     showError(r.status === 409 ? "" : (d.error && d.error !== null ? d.error : ""));
-  } catch (e) { showError("Brak połączenia z serwerem"); }
+  } catch (e) { showError(T.noServer); }
 }
 
 function card(list) {
   if (cards[list.id]) return cards[list.id];
   const el = document.createElement("section");
   el.className = "card";
-  el.innerHTML = `<header><h2></h2><button class="icon clear" title="Usuń zrobione">Usuń zrobione</button></header>
-    <ul></ul><form><input class="name" placeholder="${list.dated ? "Nazwa" : "Dodaj i naciśnij Enter"}" autocomplete="off">
-    ${list.dated ? `<div class="when">Start <input type="date" class="start" required> +
-      <input type="number" class="weeks" min="0" max="104" value="6"> tyg. <button>Dodaj</button></div>` : ""}</form>`;
+  el.innerHTML = `<header><h2></h2><button class="icon clear" title="${T.clearDone}">${T.clearDone}</button></header>
+    <ul></ul><form><input class="name" placeholder="${list.dated ? T.name : T.addEnter}" autocomplete="off">
+    ${list.dated ? `<div class="when">${T.start} <input type="date" class="start" required> +
+      <input type="number" class="weeks" min="0" max="104" value="6"> ${T.weeksShort} <button>${T.add}</button></div>` : ""}</form>`;
   el.querySelector(".clear").onclick = () => post(list.id, "clear");
   const inp = el.querySelector(".name"), start = el.querySelector(".start"), weeks = el.querySelector(".weeks");
   const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -137,7 +160,7 @@ function render(lists) {
     const ul = el.querySelector("ul");
     ul.replaceChildren();
     if (!list.items.length) {
-      const li = document.createElement("li"); li.className = "empty"; li.textContent = "Nic do zrobienia";
+      const li = document.createElement("li"); li.className = "empty"; li.textContent = T.nothing;
       ul.appendChild(li);
     }
     for (const it of list.items) {
@@ -146,23 +169,23 @@ function render(lists) {
       if (it.kind === "task") {
         li.className = "task" + (it.done ? " done" : "");
         const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = it.done;
-        const del = document.createElement("button"); del.className = "icon del"; del.title = "Usuń";
+        const del = document.createElement("button"); del.className = "icon del"; del.title = T.del;
         del.textContent = "✕";
         const raw = it.raw ?? it.text;
         const toggle = () => post(list.id, "toggle", {line: it.line, text: raw});
         li.onclick = e => { if (e.target !== del) { e.preventDefault(); toggle(); } };
         del.onclick = e => { e.stopPropagation(); post(list.id, "delete", {line: it.line, text: raw}); };
         li.append(cb, span);
-        if (it.startText) {
+        if (it.start || it.startText) {
           const sub = document.createElement("span"); sub.className = "sub";
-          sub.textContent = `start ${it.startText} · +${it.span}`;
+          sub.textContent = startLine(it);
           span.append(sub);
         }
         if (it.dueText) {
           const due = document.createElement("span");
           due.className = "due " + (it.status || "");
           due.textContent = it.dueText;
-          due.title = it.from ? `${it.from} = ${it.dueText}` : it.dueText;
+          due.title = fromText(it) ? `${fromText(it)} = ${it.dueText}` : it.dueText;
           li.append(due);
         }
         li.append(del);
@@ -179,8 +202,8 @@ async function refresh() {
   try {
     const r = await fetch("/api/lists", {cache: "no-store"});
     render(await r.json());
-    if (statusEl.textContent === "Brak połączenia z serwerem") showError("");
-  } catch (e) { showError("Brak połączenia z serwerem"); }
+    if (statusEl.textContent === T.noServer) showError("");
+  } catch (e) { showError(T.noServer); }
 }
 refresh();
 setInterval(refresh, 3000);

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Listy – serwer</title>
+<title>Listy</title>
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; padding: 18px 20px; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
@@ -17,10 +17,11 @@
 </style>
 </head>
 <body>
-<h1>Adres serwera list</h1>
-<p>Adres strony todo-web, np. <code>http://mojserwer:8770</code> (przez Tailscale).</p>
-<form><input id="url" autocomplete="off" spellcheck="false" placeholder="http://serwer:8770" autofocus><button>Zapisz</button></form>
+<h1 data-t="setupHeading"></h1>
+<p data-t-html="setupHelp"></p>
+<form><input id="url" autocomplete="off" spellcheck="false" placeholder="http://myserver:8770" autofocus><button data-t="save"></button></form>
 <div id="msg"></div>
+<script src="i18n.js"></script>
 <script src="setup.js"></script>
 </body>
 </html>

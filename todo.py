@@ -39,6 +39,11 @@ def due_info(text, today=None):
     status = "future" if days < 0 else "green" if days < 7 else "yellow" if days < 14 else "red"
     info = {"due": d.isoformat(), "dueText": d.strftime("%d.%m.%Y"), "status": status, "daysPast": days}
     if m.group(2):
+        # language-neutral fields for the clients to word themselves: start, spanN, spanUnit (w = weeks, d = days);
+        # span / from / startText are the older Polish wording, kept for clients that still use them
+        info["start"] = base.isoformat()
+        info["spanN"] = int(m.group(2))
+        info["spanUnit"] = "w" if m.group(3).lower() in "wt" else "d"
         span = f"{m.group(2)} {'tyg.' if m.group(3).lower() in 'wt' else 'dni'}"
         info["from"] = f"{base.strftime('%d.%m.%Y')} + {span}"
         info["startText"] = base.strftime("%d.%m.%Y")

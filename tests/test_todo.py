@@ -26,10 +26,12 @@ class DueInfo(unittest.TestCase):
         self.assertEqual(info["due"], "2026-11-21")
         self.assertEqual(info["startText"], "10.10.2026")
         self.assertEqual(info["span"], "6 tyg.")
+        self.assertEqual((info["start"], info["spanN"], info["spanUnit"]), ("2026-10-10", 6, "w"))
         _, info = todo.due_info("x @10.10.2026 +6t", today=D(2026, 1, 1))
         self.assertEqual(info["due"], "2026-11-21")
         _, info = todo.due_info("x @10.10.2026+10d", today=D(2026, 1, 1))
         self.assertEqual(info["due"], "2026-10-20")
+        self.assertEqual((info["spanN"], info["spanUnit"]), (10, "d"))
 
     def test_colour_rule(self):
         due = D(2026, 11, 21)

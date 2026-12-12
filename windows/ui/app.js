@@ -15,7 +15,7 @@ async function act(action, body) {
   try {
     const r = await invoke("act", { list: ID, action, body: body || {} });
     showError(r.status === 409 ? "" : r.error || "");  // 409: list changed meanwhile, fresh data already shown
-  } catch (e) { showError("Brak połączenia z serwerem"); }
+  } catch (e) { showError(T.noServer); }
 }
 
 function setLocked(locked) {
@@ -30,7 +30,7 @@ function setOnline(on) {
   online = on;
   $(".offline").hidden = on;
   for (const el of form.querySelectorAll("input, button")) el.disabled = !on;
-  if (on && statusEl.textContent === "Brak połączenia z serwerem") showError("");
+  if (on && statusEl.textContent === T.noServer) showError("");
 }
 
 function render(lists) {
@@ -46,11 +46,11 @@ function render(lists) {
   if (list.dated !== dated) {
     dated = list.dated;
     when.hidden = !dated;
-    inp.placeholder = dated ? "Nazwa" : "Dodaj i naciśnij Enter";
+    inp.placeholder = dated ? T.name : T.addEnter;
   }
   ul.replaceChildren();
   if (!list.items.length) {
-    const li = document.createElement("li"); li.className = "empty"; li.textContent = "Nic do zrobienia";
+    const li = document.createElement("li"); li.className = "empty"; li.textContent = T.nothing;
     ul.appendChild(li);
   }
   for (const it of list.items) {
@@ -62,21 +62,21 @@ function render(lists) {
     }
     li.className = "task" + (it.done ? " done" : "");
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = it.done;
-    const del = document.createElement("button"); del.className = "icon del"; del.title = "Usuń"; del.textContent = "✕";
+    const del = document.createElement("button"); del.className = "icon del"; del.title = T.del; del.textContent = "✕";
     const raw = it.raw ?? it.text;
     li.onclick = e => { if (e.target !== del) { e.preventDefault(); act("toggle", { line: it.line, text: raw }); } };
     del.onclick = e => { e.stopPropagation(); act("delete", { line: it.line, text: raw }); };
     li.append(cb, span);
-    if (it.startText) {
+    if (it.start || it.startText) {
       const sub = document.createElement("span"); sub.className = "sub";
-      sub.textContent = `start ${it.startText} · +${it.span}`;
+      sub.textContent = startLine(it);
       span.append(sub);
     }
     if (it.dueText) {
       const due = document.createElement("span");
       due.className = "due " + (it.status || "");
       due.textContent = it.dueText;
-      due.title = it.from ? `${it.from} = ${it.dueText}` : it.dueText;
+      due.title = fromText(it) ? `${fromText(it)} = ${it.dueText}` : it.dueText;
       li.append(due);
     }
     li.append(del);

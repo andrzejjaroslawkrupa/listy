@@ -23,6 +23,9 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
+mod i18n;
+use i18n::{tr, tr1};
+
 const POLL: Duration = Duration::from_secs(3);
 const ACTIONS: [&str; 5] = ["add", "edit", "toggle", "delete", "clear"];
 
@@ -221,7 +224,7 @@ fn show_window(app: &AppHandle, l: &ListCfg, index: usize) {
         return;
     }
     let locked = st(app).cfg.lock().unwrap().locked;
-    let init = format!("window.LIST_ID = {};", serde_json::to_string(&l.id).unwrap());
+    let init = format!("window.LIST_ID = {}; window.LANG = \"{}\";", serde_json::to_string(&l.id).unwrap(), i18n::lang().code());
     let built = WebviewWindowBuilder::new(app, label(&l.id), WebviewUrl::App("index.html".into()))
         .title(if l.title.is_empty() { &l.id } else { &l.title })
         .inner_size(340.0, 440.0)
@@ -331,7 +334,8 @@ fn open_setup(app: &AppHandle) {
         return;
     }
     let _ = WebviewWindowBuilder::new(app, "setup", WebviewUrl::App("setup.html".into()))
-        .title("Listy – serwer")
+        .title(tr("setup_title"))
+        .initialization_script(&format!("window.LANG = \"{}\";", i18n::lang().code()))
         .inner_size(440.0, 250.0)
         .resizable(false)
         .center()
@@ -352,17 +356,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         checks.push((l.id.clone(), item));
     }
     if cfg.lists.is_empty() {
-        menu.append(&MenuItem::with_id(app, "none", "Brak list (serwer niedostępny?)", false, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(app, "none", tr("no_lists"), false, None::<&str>)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "show", "Pokaż listy", true, None::<&str>)?)?;
-    let lock = CheckMenuItem::with_id(app, "lock", "Zablokuj położenie", true, cfg.locked, None::<&str>)?;
+    menu.append(&MenuItem::with_id(app, "show", tr("show"), true, None::<&str>)?)?;
+    let lock = CheckMenuItem::with_id(app, "lock", tr("lock"), true, cfg.locked, None::<&str>)?;
     menu.append(&lock)?;
     let auto = app.autolaunch().is_enabled().unwrap_or(false);
-    menu.append(&CheckMenuItem::with_id(app, "autostart", "Uruchamiaj z Windows", true, auto, None::<&str>)?)?;
-    menu.append(&MenuItem::with_id(app, "server", "Adres serwera…", true, None::<&str>)?)?;
+    menu.append(&CheckMenuItem::with_id(app, "autostart", tr("autostart"), true, auto, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "server", tr("server"), true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Zakończ", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", tr("quit"), true, None::<&str>)?)?;
     *s.checks.lock().unwrap() = checks;
     *s.lock_item.lock().unwrap() = Some(lock);
     Ok(menu)
@@ -414,7 +418,7 @@ fn current(app: AppHandle) -> Value {
 async fn act(app: AppHandle, list: String, action: String, body: Value) -> Result<Value, String> {
     let known = st(&app).snapshot.lock().unwrap().as_array().into_iter().flatten().any(|l| l["id"] == list.as_str());
     if !known || !ACTIONS.contains(&action.as_str()) {
-        return Err("nieznana lista lub akcja".into());
+        return Err(tr("bad_action").into());
     }
     let (agent, url) = {
         let s = st(&app);
@@ -454,7 +458,7 @@ fn get_server(app: AppHandle) -> String {
 async fn set_server(app: AppHandle, url: String) -> Result<(), String> {
     let mut url = url.trim().trim_end_matches('/').to_string();
     if url.is_empty() {
-        return Err("Podaj adres".into());
+        return Err(tr("enter_url").into());
     }
     if !url.contains("://") {
         url = format!("http://{url}");
@@ -466,9 +470,9 @@ async fn set_server(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let lists = match res {
         Ok((200, v)) if v.is_array() => v,
-        Ok((403, _)) => return Err("Serwer odmówił (403): dodaj tę nazwę do allowed_hosts w web.json".into()),
-        Ok((code, _)) => return Err(format!("To nie wygląda na todo-web (HTTP {code})")),
-        Err(e) => return Err(format!("Brak połączenia: {e}")),
+        Ok((403, _)) => return Err(tr("forbidden").into()),
+        Ok((code, _)) => return Err(tr1("not_todo_web", code)),
+        Err(e) => return Err(tr1("no_connection", e)),
     };
     let s = st(&app);
     let changed = {

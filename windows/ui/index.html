@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Listy</title>
@@ -9,18 +9,20 @@
 <section class="card">
   <header data-drag>
     <h2 data-drag><span class="title" data-drag></span><span class="count" data-drag></span></h2>
-    <span class="offline" data-drag hidden title="Serwer niedostępny – pokazuję ostatni znany stan">offline</span>
-    <button class="icon clear" title="Usuń zrobione" hidden>🧹</button>
-    <button class="icon hide" title="Ukryj (przywrócisz z ikony w zasobniku)">–</button>
+    <span class="offline" data-drag hidden data-t-title="offlineTip">offline</span>
+    <button class="icon clear" data-t-title="clearDone" hidden>🧹</button>
+    <button class="icon hide" data-t-title="hide">–</button>
   </header>
   <ul></ul>
   <form>
-    <input class="name" autocomplete="off" placeholder="Dodaj i naciśnij Enter">
-    <div class="when" hidden>Start <input type="date" class="start"> +
-      <input type="number" class="weeks" min="0" max="104" value="6"> tyg. <button>Dodaj</button></div>
+    <input class="name" autocomplete="off" data-t-placeholder="addEnter">
+    <div class="when" hidden><span data-t="start"></span> <input type="date" class="start"> +
+      <input type="number" class="weeks" min="0" max="104" value="6"> <span data-t="weeksShort"></span>
+      <button data-t="add"></button></div>
   </form>
   <div class="status"></div>
 </section>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
