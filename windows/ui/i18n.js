@@ -7,7 +7,8 @@ const STRINGS = {
     start: "Start", weeksShort: "wk", add: "Add", noServer: "Can't reach the server", nothing: "Nothing to do",
     del: "Delete", setupHeading: "List server address",
     setupHelp: "Address of the listy-web page, e.g. <code>http://myserver:8770</code> (over Tailscale).",
-    save: "Save", checking: "Checking…",
+    save: "Save", checking: "Checking…", edit: "Edit", cancel: "Cancel", title: "Title", noteText: "Text",
+    conflict: "This note was changed elsewhere meanwhile. Save again to replace that version with yours.",
     span: (n, u) => u === "w" ? `${n} ${n === 1 ? "week" : "weeks"}` : `${n} ${n === 1 ? "day" : "days"}`,
   },
   pl: {
@@ -16,7 +17,8 @@ const STRINGS = {
     start: "Start", weeksShort: "tyg.", add: "Dodaj", noServer: "Brak połączenia z serwerem", nothing: "Nic do zrobienia",
     del: "Usuń", setupHeading: "Adres serwera list",
     setupHelp: "Adres strony listy-web, np. <code>http://mojserwer:8770</code> (przez Tailscale).",
-    save: "Zapisz", checking: "Sprawdzam…",
+    save: "Zapisz", checking: "Sprawdzam…", edit: "Edytuj", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
+    conflict: "Ta notatka została w międzyczasie zmieniona gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
     span: (n, u) => u === "w" ? `${n} tyg.` : `${n} ${n === 1 ? "dzień" : "dni"}`,
   },
 };

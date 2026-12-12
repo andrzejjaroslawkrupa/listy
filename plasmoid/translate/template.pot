@@ -78,79 +78,97 @@ msgstr ""
 msgid "With a server set, dated lists come from the server's settings."
 msgstr ""
 
-#: ../contents/ui/main.qml:31
+#: ../contents/ui/main.qml:35
 msgid "Todo"
 msgstr ""
 
-#: ../contents/ui/main.qml:41
+#: ../contents/ui/main.qml:45
 msgctxt "waiting period"
 msgid "%1 week"
 msgid_plural "%1 weeks"
 msgstr[0] ""
 msgstr[1] ""
 
-#: ../contents/ui/main.qml:42
+#: ../contents/ui/main.qml:46
 msgctxt "waiting period"
 msgid "%1 day"
 msgid_plural "%1 days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: ../contents/ui/main.qml:45
+#: ../contents/ui/main.qml:49
 msgctxt "start date · waiting period"
 msgid "start %1 · +%2"
 msgstr ""
 
-#: ../contents/ui/main.qml:142
+#: ../contents/ui/main.qml:116
+msgid ""
+"This note was changed elsewhere meanwhile. Save again to replace that "
+"version with yours."
+msgstr ""
+
+#: ../contents/ui/main.qml:168
 msgid "offline"
 msgstr ""
 
-#: ../contents/ui/main.qml:144
+#: ../contents/ui/main.qml:170
 msgid "Server unreachable, showing the last known list (read-only)"
 msgstr ""
 
-#: ../contents/ui/main.qml:151
+#: ../contents/ui/main.qml:178
+msgid "Edit"
+msgstr ""
+
+#: ../contents/ui/main.qml:187
 msgid "Remove done items"
 msgstr ""
 
-#: ../contents/ui/main.qml:159
+#: ../contents/ui/main.qml:195
 msgid "Open the list file in an editor"
 msgstr ""
 
-#: ../contents/ui/main.qml:159
+#: ../contents/ui/main.qml:195
 msgid "Open the web page"
 msgstr ""
 
-#: ../contents/ui/main.qml:253
+#: ../contents/ui/main.qml:232
+msgid "Cancel"
+msgstr ""
+
+#: ../contents/ui/main.qml:233
+msgid "Save"
+msgstr ""
+
+#: ../contents/ui/main.qml:317
 msgid "Delete"
 msgstr ""
 
-#: ../contents/ui/main.qml:261
+#: ../contents/ui/main.qml:325
 msgid "Nothing to do"
 msgstr ""
 
-#: ../contents/ui/main.qml:270
+#: ../contents/ui/main.qml:335
 msgid "Add item and press Enter"
 msgstr ""
 
-#: ../contents/ui/main.qml:270
+#: ../contents/ui/main.qml:335
 msgid "Name (Enter = add)"
 msgstr ""
 
-#: ../contents/ui/main.qml:277
+#: ../contents/ui/main.qml:342
 msgid "Start"
 msgstr ""
 
-#: ../contents/ui/main.qml:282
+#: ../contents/ui/main.qml:347
 msgctxt "date format hint, keep the order day.month.year"
 msgid "dd.mm.yyyy"
 msgstr ""
 
-#: ../contents/ui/main.qml:293
+#: ../contents/ui/main.qml:358
 msgctxt "weeks, short"
 msgid "wk"
 msgstr ""
 
-#: ../contents/ui/main.qml:295
+#: ../contents/ui/main.qml:360
 msgid "Add"
 msgstr ""

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -12,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,17 +21,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Settings
@@ -38,6 +46,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,10 +79,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -118,7 +131,16 @@ class MainActivity : ComponentActivity() {
                 if (setup) {
                     Surface(Modifier.fillMaxSize()) { SetupScreen(onDone = { setup = false }) }
                 } else {
-                    Lists(onSettings = { setup = true })
+                    var editing by rememberSaveable { mutableStateOf<String?>(null) }  // note id, "" = a new note
+                    when (val id = editing) {
+                        null -> Lists(onSettings = { setup = true }, onEdit = { editing = it })
+                        else -> Surface(Modifier.fillMaxSize()) {
+                            NoteEditor(id.ifEmpty { null }) { openId ->
+                                openId?.let { openList = it }
+                                editing = null
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -136,7 +158,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Lists(onSettings: () -> Unit) {
+    private fun Lists(onSettings: () -> Unit, onEdit: (String) -> Unit) {
         val snap by Repo.state.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
@@ -164,7 +186,10 @@ class MainActivity : ComponentActivity() {
                         if (current?.anyDone == true && snap.online) {
                             TextButton(onClick = { act(current.id, "clear") }) { Text(stringResource(R.string.clear_done)) }
                         }
-                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.server_address)) }
+                        IconButton(onClick = { onEdit("") }, enabled = snap.online) {
+                            Icon(painterResource(R.drawable.ic_note_add), stringResource(R.string.new_note))
+                        }
+                        IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, stringResource(R.string.settings)) }
                     },
                 )
             },
@@ -200,12 +225,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 HorizontalPager(pager, Modifier.weight(1f), key = { lists[it].id }) { page ->
-                    ListPage(lists[page], snap.online, ::act)
+                    val l = lists[page]
+                    if (l.note != null) NotePage(l, snap.online) { onEdit(l.id) } else ListPage(l, snap.online, ::act)
                 }
-                current?.let { AddBar(it, snap.online, focusAdd && openList == null) { text -> act(it.id, "add", JSONObject().put("text", text)) } }
+                current?.takeIf { !it.isNote }?.let { AddBar(it, snap.online, focusAdd && openList == null) { text -> act(it.id, "add", JSONObject().put("text", text)) } }
             }
         }
         LaunchedEffect(focusAdd) { if (focusAdd) { delay(500); focusAdd = false } }
+    }
+
+    @Composable
+    private fun NotePage(note: TodoList, online: Boolean, edit: () -> Unit) {
+        Box(Modifier.fillMaxSize()) {
+            SelectionContainer(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Text(
+                    note.note.orEmpty().ifEmpty { stringResource(R.string.empty_note) },
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+                    color = if (note.note.isNullOrEmpty()) MaterialTheme.colorScheme.outline else Color.Unspecified,
+                )
+            }
+            if (online) {
+                FloatingActionButton(onClick = edit, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    Icon(Icons.Filled.Edit, stringResource(R.string.edit))
+                }
+            }
+        }
     }
 
     @OptIn(ExperimentalFoundationApi::class)
@@ -353,6 +397,75 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Edits note [id] (null = new). What you type stays here until it is saved: the background refresh doesn't touch it,
+ * a failed save keeps it, and if the note was changed elsewhere meanwhile, the first save only says so.
+ */
+@Composable
+fun NoteEditor(id: String?, onDone: (openId: String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val note = remember { Repo.cached(ctx).lists.firstOrNull { it.id == id } }
+    val oldTitle = rememberSaveable { note?.title.orEmpty() }
+    val oldText = rememberSaveable { note?.note.orEmpty() }
+    var title by rememberSaveable { mutableStateOf(oldTitle) }
+    var text by rememberSaveable { mutableStateOf(oldText) }
+    var rev by rememberSaveable { mutableStateOf(note?.rev) }
+    var msg by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<String?>(null) }  // "cancel" / "delete": waiting for a yes
+
+    fun run(openAfter: String? = id, call: suspend () -> NoteResult) {
+        busy = true; msg = null
+        scope.launch {
+            val r = call()
+            busy = false
+            if (r.ok) return@launch onDone(r.id ?: openAfter)
+            if (r.conflict) rev = Repo.cached(ctx).lists.firstOrNull { it.id == id }?.rev  // next save replaces it
+            msg = if (r.conflict) ctx.getString(R.string.note_conflict) else r.error
+        }
+    }
+    fun cancel() { if (title != oldTitle || text != oldText) ask = "cancel" else onDone(id) }
+    BackHandler { if (!busy) cancel() }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = ::cancel, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+            Spacer(Modifier.weight(1f))
+            if (id != null) {
+                IconButton(onClick = { ask = "delete" }, enabled = !busy) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
+            }
+            Button(onClick = { run { Repo.saveNote(ctx, id, title.trim(), text, rev) } }, enabled = !busy && title.isNotBlank()) {
+                Text(stringResource(R.string.save))
+            }
+        }
+        msg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedTextField(
+            title, { title = it }, Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text(stringResource(R.string.note_title)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+        )
+        OutlinedTextField(
+            text, { text = it }, Modifier.fillMaxWidth().weight(1f),
+            placeholder = { Text(stringResource(R.string.note_text)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+    }
+    ask?.let { what ->
+        AlertDialog(
+            onDismissRequest = { ask = null },
+            text = { Text(if (what == "delete") stringResource(R.string.delete_note, oldTitle) else stringResource(R.string.discard_changes)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    ask = null
+                    if (what == "delete") run(openAfter = null) { Repo.deleteNote(ctx, id!!, rev) } else onDone(id)
+                }) { Text(stringResource(if (what == "delete") R.string.delete else R.string.discard)) }
+            },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text(stringResource(R.string.keep_editing)) } },
+        )
+    }
+}
+
 /** Server address screen (first start and the settings button), tests the address before saving. */
 @Composable
 fun SetupScreen(onDone: () -> Unit) {
@@ -361,7 +474,10 @@ fun SetupScreen(onDone: () -> Unit) {
     var url by remember { mutableStateOf(Repo.url(ctx).ifEmpty { "http://" }) }
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(24.dp).padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).padding(top = 48.dp), 
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(stringResource(R.string.server_address), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.server_help), color = MaterialTheme.colorScheme.outline)
         OutlinedTextField(
@@ -392,31 +508,43 @@ fun SetupScreen(onDone: () -> Unit) {
             }) { Text(stringResource(if (busy) R.string.checking else R.string.save)) }
             if (Repo.url(ctx).isNotEmpty()) OutlinedButton(onClick = onDone) { Text(stringResource(R.string.cancel)) }
         }
-        CoverOrder()
+        CoverSettings()
     }
 }
 
-/** Order of lists on the Flip cover-screen widget (only on phones with a cover screen). */
+/** Which lists the Flip cover-screen widget shows and in what order (only on phones with a cover screen). */
 @Composable
-fun CoverOrder() {
+fun CoverSettings() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { show = Repo.hasCoverScreen(ctx) }
     val snap by Repo.state.collectAsStateWithLifecycle()
     var order by remember(snap.lists) { mutableStateOf(Repo.coverOrder(ctx, snap.lists)) }
+    var hidden by remember { mutableStateOf(Repo.coverHidden(ctx)) }
     if (!show || Repo.url(ctx).isEmpty() || order.size < 2) return
+    fun save() { scope.launch { Repo.setCover(ctx, order.map { it.id }, hidden) } }
     fun move(i: Int, d: Int) {
         order = order.toMutableList().apply { add(i + d, removeAt(i)) }
-        scope.launch { Repo.setCoverOrder(ctx, order.map { it.id }) }
+        save()
     }
+    val shown = order.count { it.id !in hidden }
     Spacer(Modifier.padding(top = 12.dp))
-    Text(stringResource(R.string.cover_order), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(R.string.cover_order_help),
+    Text(stringResource(R.string.cover_settings), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.cover_settings_help),
         color = MaterialTheme.colorScheme.outline)
     order.forEachIndexed { i, l ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${i + 1}. ${l.title}", Modifier.weight(1f))
+            val on = l.id !in hidden
+            // at least one stays ticked
+            val toggle = { hidden = if (on) hidden + l.id else hidden - l.id; save() }
+            Row(
+                Modifier.weight(1f).toggleable(on, enabled = !on || shown > 1, role = Role.Checkbox, onValueChange = { toggle() }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(on, onCheckedChange = null, Modifier.padding(12.dp), enabled = !on || shown > 1)
+                Text(l.title, color = if (on) Color.Unspecified else MaterialTheme.colorScheme.outline)
+            }
             IconButton(onClick = { move(i, -1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) }
             IconButton(onClick = { move(i, 1) }, enabled = i < order.lastIndex) {
                 Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down))

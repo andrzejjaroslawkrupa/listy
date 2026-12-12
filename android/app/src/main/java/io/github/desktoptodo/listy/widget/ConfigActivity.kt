@@ -84,7 +84,7 @@ class ConfigActivity : ComponentActivity() {
             for (l in snap.lists) {
                 ListItem(
                     headlineContent = { Text(l.title) },
-                    supportingContent = { Text(pluralStringResource(R.plurals.open_items, l.open, l.open)) },
+                    supportingContent = { Text(if (l.isNote) stringResource(R.string.note) else pluralStringResource(R.plurals.open_items, l.open, l.open)) },
                     modifier = Modifier.clickable { onPick(l.id) },
                 )
                 HorizontalDivider()

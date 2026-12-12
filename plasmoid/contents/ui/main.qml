@@ -18,6 +18,10 @@ PlasmoidItem {
     property bool online: true
     property bool busy: false
     property bool serverDated: false
+    // a plain text note instead of a list (server mode): {title, text, rev, ...}
+    property var note: null
+    property bool editing: false
+    property string noteRev: ""  // the version a save replaces
     property string error: ""
     onUrlChanged: reset()
     onListIdChanged: reset()
@@ -52,7 +56,7 @@ PlasmoidItem {
         seq++
         exec.connectSource(tool + " " + args + " #" + seq)
     }
-    function reset() { lastJson = ""; items = []; error = ""; online = true; refresh() }
+    function reset() { lastJson = ""; items = []; note = null; editing = false; error = ""; online = true; refresh() }
     function refresh() {
         if (!remote) return exec.connectSource(tool + " json")
         if (busy) return  // previous request still waiting (server unreachable)
@@ -78,6 +82,7 @@ PlasmoidItem {
         const json = JSON.stringify(l)
         if (json === lastJson) return
         lastJson = json
+        note = l.type === "note" ? l : null
         items = [{ kind: "title", text: l.title }].concat(l.items)
     }
     function post(action, body) {
@@ -95,6 +100,27 @@ PlasmoidItem {
         xhr.setRequestHeader("Content-Type", "application/json")
         xhr.setRequestHeader("X-Todo", "1")
         xhr.send(JSON.stringify(body))
+    }
+    // refused once (409) if the note changed elsewhere since editing started; saving again replaces that version
+    function saveNote(text) {
+        if (!online || !note) return
+        const xhr = new XMLHttpRequest()
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return
+            try {
+                const d = JSON.parse(xhr.responseText)
+                if (xhr.status === 200) editing = false
+                if (d.lists) applyRemote(d.lists)
+                if (xhr.status === 409) noteRev = note.rev
+                error = xhr.status === 200 ? "" : xhr.status === 409
+                    ? i18n("This note was changed elsewhere meanwhile. Save again to replace that version with yours.")
+                    : String(d.error)
+            } catch (e) { online = false }
+        }
+        xhr.open("POST", url + "/api/" + encodeURIComponent(note.id) + "/save")
+        xhr.setRequestHeader("Content-Type", "application/json")
+        xhr.setRequestHeader("X-Todo", "1")
+        xhr.send(JSON.stringify({ title: note.title, text: text, rev: noteRev }))
     }
     function raw(it) { return it.raw !== undefined ? it.raw : it.text }
     function toggle(it) { remote ? post("toggle", { line: it.line, text: raw(it) }) : run("toggle-line " + it.line) }
@@ -146,6 +172,16 @@ PlasmoidItem {
                 HoverHandler { id: offHover }
             }
             PC3.ToolButton {
+                visible: !!root.note && !root.editing
+                icon.name: "document-edit"
+                display: PC3.AbstractButton.IconOnly
+                text: i18n("Edit")
+                PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
+                enabled: root.online
+                onClicked: { root.noteRev = root.note.rev; root.editing = true; noteArea.forceActiveFocus() }
+            }
+            PC3.ToolButton {
+                visible: !root.note
                 icon.name: "edit-clear-history"
                 display: PC3.AbstractButton.IconOnly
                 text: i18n("Remove done items")
@@ -171,6 +207,34 @@ PlasmoidItem {
         }
 
         PC3.ScrollView {
+            visible: !!root.note
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            PC3.TextArea {
+                id: noteArea
+                readOnly: !root.editing
+                wrapMode: TextEdit.Wrap
+                textFormat: TextEdit.PlainText
+                // while editing, the text typed here is left alone
+                function load() { if (!root.editing) text = root.note ? root.note.text : "" }
+                Component.onCompleted: load()
+                Connections {
+                    target: root
+                    function onNoteChanged() { noteArea.load() }
+                    function onEditingChanged() { noteArea.load() }
+                }
+            }
+        }
+        RowLayout {
+            visible: !!root.note && root.editing
+            Layout.fillWidth: true
+            Item { Layout.fillWidth: true }
+            PC3.Button { text: i18n("Cancel"); onClicked: { root.error = ""; root.editing = false } }
+            PC3.Button { text: i18n("Save"); icon.name: "document-save"; enabled: root.online; onClicked: root.saveNote(noteArea.text) }
+        }
+
+        PC3.ScrollView {
+            visible: !root.note
             Layout.fillWidth: true
             Layout.fillHeight: true
             ListView {
@@ -265,6 +329,7 @@ PlasmoidItem {
 
         PC3.TextField {
             id: input
+            visible: !root.note
             Layout.fillWidth: true
             enabled: !root.remote || root.online
             placeholderText: root.dated ? i18n("Name (Enter = add)") : i18n("Add item and press Enter")
@@ -272,7 +337,7 @@ PlasmoidItem {
             onActiveFocusChanged: if (activeFocus && !text.length) startField.text = rep.today()
         }
         RowLayout {
-            visible: root.dated
+            visible: root.dated && !root.note
             Layout.fillWidth: true
             PC3.Label { text: i18n("Start") }
             PC3.TextField {

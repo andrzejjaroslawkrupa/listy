@@ -42,6 +42,17 @@ li.done .due { background: var(--line); color: var(--muted); font-weight: 400; }
 li .del { visibility: hidden; padding: 0 5px; }
 li .del:hover { color: var(--danger); }
 li:hover .del { visibility: visible; }
+[hidden] { display: none !important; }
+.note { flex: 1; overflow-y: auto; padding: 2px 14px 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+        user-select: text; -webkit-user-select: text; }
+.editor { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.editor textarea { flex: 1; min-height: 60px; resize: none; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px;
+                   background: var(--field); color: var(--text); font: inherit; user-select: text; }
+.editor textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.editor .row button { border: 0; border-radius: 7px; padding: 5px 12px; font: inherit; cursor: pointer;
+                      background: var(--accent); color: #fff; }
+.editor .row .cancel { background: var(--field); color: var(--text); }
+.editor .row button:disabled { opacity: .5; cursor: default; }
 .empty { color: var(--muted); padding: 8px; }
 form { padding: 8px 10px 10px; }
 form input { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px;

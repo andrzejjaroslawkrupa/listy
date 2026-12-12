@@ -52,12 +52,19 @@ data class Item(
         c.resources.getQuantityString(if (spanUnit == "w") R.plurals.weeks else R.plurals.days, spanN, spanN)
 }
 
-data class TodoList(val id: String, val title: String, val dated: Boolean, val items: List<Item>) {
+data class TodoList(val id: String, val title: String, val dated: Boolean, val items: List<Item>,
+    val note: String? = null,  // plain text note: its text (lists: null)
+    val rev: String? = null,   // note's revision, sent back when saving
+) {
+    val isNote get() = note != null
     val open get() = items.count { it.kind == "task" && !it.done }
     val anyDone get() = items.any { it.done }
 }
 
 data class Snapshot(val lists: List<TodoList>, val online: Boolean, val error: String? = null)
+
+/** Result of saving or deleting a note: ok, changed elsewhere (conflict), or an error message. */
+data class NoteResult(val ok: Boolean, val conflict: Boolean = false, val error: String? = null, val id: String? = null)
 
 class HttpError(val code: Int, msg: String) : IOException(msg)
 
@@ -108,6 +115,32 @@ object Repo {
             if (e.code == 409) s else s.copy(error = message(c, e)).also { _state.value = it }
         } catch (e: IOException) {
             store(c, null, online = false, error = message(c, e))
+        }
+    }
+
+    /** Creates (id == null) or overwrites a note. Refused as a conflict if the note no longer is at [rev]. */
+    suspend fun saveNote(c: Context, id: String?, title: String, text: String, rev: String?): NoteResult =
+        note(c, if (id == null) "new-note" else "$id/save", JSONObject().put("title", title).put("text", text).put("rev", rev))
+
+    suspend fun deleteNote(c: Context, id: String, rev: String?): NoteResult =
+        note(c, "$id/delete", JSONObject().put("rev", rev))
+
+    private suspend fun note(c: Context, path: String, data: JSONObject): NoteResult {
+        cached(c)
+        return try {
+            val body = JSONObject(request(url(c) + "/api/" + path, data.toString()))
+            store(c, body.getJSONArray("lists").toString(), online = true)
+            NoteResult(true, id = body.optString("id").ifEmpty { null })
+        } catch (e: HttpError) {
+            refresh(c)
+            when {
+                e.code == 409 -> NoteResult(false, conflict = true)
+                // servers without notes answer 404, with notes_dir unset 400
+                path == "new-note" && e.code in listOf(400, 404) -> NoteResult(false, error = c.getString(R.string.notes_off))
+                else -> NoteResult(false, error = message(c, e))
+            }
+        } catch (e: IOException) {
+            NoteResult(false, error = message(c, e))
         }
     }
 
@@ -173,6 +206,8 @@ object Repo {
                 id = l.getString("id"),
                 title = l.optString("title", l.getString("id")),
                 dated = l.optBoolean("dated"),
+                note = if (l.optString("type") == "note") l.optString("text") else null,
+                rev = l.optString("rev").ifEmpty { null },
                 items = List(items.length()) { j ->
                     val it = items.getJSONObject(j)
                     Item(
@@ -210,8 +245,20 @@ object Repo {
         return lists.sortedBy { l -> saved.indexOf(l.id).let { if (it < 0) Int.MAX_VALUE else it } }  // new lists last
     }
 
-    suspend fun setCoverOrder(c: Context, ids: List<String>) {
-        prefs(c).edit().putString("coverOrder", ids.joinToString(",")).apply()
+    /** Lists unticked for the cover screen. Stored as "hidden" so that new lists show up until unticked. */
+    fun coverHidden(c: Context): Set<String> =
+        (prefs(c).getString("coverHidden", "") ?: "").split(",").filter { it.isNotEmpty() }.toSet()
+
+    /** What the cover-screen widget cycles through: the ticked lists in their order (all, if no ticked one is left). */
+    fun coverLists(c: Context, lists: List<TodoList> = cached(c).lists): List<TodoList> {
+        val hidden = coverHidden(c)
+        val order = coverOrder(c, lists)
+        return order.filter { it.id !in hidden }.ifEmpty { order }
+    }
+
+    suspend fun setCover(c: Context, ids: List<String>, hidden: Set<String>) {
+        prefs(c).edit().putString("coverOrder", ids.joinToString(","))
+            .putString("coverHidden", hidden.joinToString(",")).apply()
         val m = GlanceAppWidgetManager(c)
         for (id in m.getGlanceIds(CoverWidget::class.java)) {  // start again from the (new) first list
             updateAppWidgetState(c, id) { it.remove(ListWidget.LIST) }
@@ -219,7 +266,7 @@ object Repo {
         updateWidgets(c)
     }
 
-    /** Galaxy Z Flip (SM-F7xx) or a cover widget already placed: only then is the order setting shown. */
+    /** Galaxy Z Flip (SM-F7xx) or a cover widget already placed: only then are the cover screen settings shown. */
     suspend fun hasCoverScreen(c: Context): Boolean =
         android.os.Build.MANUFACTURER.equals("samsung", true) && android.os.Build.MODEL.uppercase().startsWith("SM-F7") ||
             GlanceAppWidgetManager(c).getGlanceIds(CoverWidget::class.java).isNotEmpty()

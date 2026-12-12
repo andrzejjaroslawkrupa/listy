@@ -10,6 +10,7 @@
   <header data-drag>
     <h2 data-drag><span class="title" data-drag></span><span class="count" data-drag></span></h2>
     <span class="offline" data-drag hidden data-t-title="offlineTip">offline</span>
+    <button class="icon editnote" data-t-title="edit" hidden>✎</button>
     <button class="icon clear" data-t-title="clearDone" hidden>🧹</button>
     <button class="icon hide" data-t-title="hide">–</button>
   </header>
@@ -19,6 +20,12 @@
     <div class="when" hidden><span data-t="start"></span> <input type="date" class="start"> +
       <input type="number" class="weeks" min="0" max="104" value="6"> <span data-t="weeksShort"></span>
       <button data-t="add"></button></div>
+  </form>
+  <div class="note" hidden></div>
+  <form class="editor" hidden>
+    <input class="notetitle" autocomplete="off" data-t-placeholder="title">
+    <textarea data-t-placeholder="noteText"></textarea>
+    <div class="row"><button data-t="save"></button> <button type="button" class="cancel" data-t="cancel"></button></div>
   </form>
   <div class="status"></div>
 </section>

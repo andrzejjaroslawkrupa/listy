@@ -60,7 +60,8 @@ async def async_setup_platform(hass: HomeAssistant, config, async_add_entities, 
 
     async def fetch() -> dict[str, dict]:
         try:
-            return {lst["id"]: lst for lst in await api.lists()}
+            # notes (plain text) aren't to-do lists
+            return {lst["id"]: lst for lst in await api.lists() if lst.get("type") != "note"}
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"listy-web unreachable: {err}") from err
 

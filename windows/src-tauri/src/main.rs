@@ -27,7 +27,7 @@ mod i18n;
 use i18n::{tr, tr1};
 
 const POLL: Duration = Duration::from_secs(3);
-const ACTIONS: [&str; 5] = ["add", "edit", "toggle", "delete", "clear"];
+const ACTIONS: [&str; 6] = ["add", "edit", "toggle", "delete", "clear", "save"];
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 struct Place {
@@ -165,13 +165,19 @@ fn refresh(app: &AppHandle) {
     }
 }
 
-/// Add lists that are new on the server (all shown on the very first run, hidden later), keep titles current.
+/// Add lists that are new on the server (all shown on the very first run, hidden later), keep titles current,
+/// forget deleted notes (their window hides itself, unless the note is being edited).
 fn sync_lists(app: &AppHandle, lists: &Value) {
     let s = st(app);
     let mut menu_changed = false;
     {
         let mut cfg = s.cfg.lock().unwrap();
         let first = cfg.lists.is_empty();
+        let before = cfg.lists.len();
+        cfg.lists.retain(|c| {
+            !c.id.starts_with("note-") || lists.as_array().into_iter().flatten().any(|l| l["id"] == c.id.as_str())
+        });
+        menu_changed |= cfg.lists.len() != before;
         for l in lists.as_array().into_iter().flatten() {
             let id = l["id"].as_str().unwrap_or_default().to_string();
             let title = l["title"].as_str().unwrap_or(&id).to_string();
@@ -297,7 +303,13 @@ fn set_visible(app: &AppHandle, id: &str, visible: bool) {
             (n, cfg.lists[n].clone())
         })
     };
-    let Some((n, l)) = entry else { return };
+    let Some((n, l)) = entry else {
+        // a deleted note is no longer in the config, but its window may still be open
+        if let (false, Some(w)) = (visible, app.get_webview_window(&label(id))) {
+            let _ = w.hide();
+        }
+        return;
+    };
     s.dirty.store(true, Ordering::SeqCst);
     let item = s.checks.lock().unwrap().iter().find(|(i, _)| i == id).map(|(_, c)| c.clone());
     if let Some(c) = item {

@@ -66,6 +66,8 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
         val P_LIST = ActionParameters.Key<String>("list")
         val P_LINE = ActionParameters.Key<Int>("line")
         val P_RAW = ActionParameters.Key<String>("raw")
+        private const val MAX_LINES = 150
+        private const val MAX_CHARS = 1000
     }
 
     override val stateDefinition = PreferencesGlanceStateDefinition
@@ -76,8 +78,8 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
             prefs[REV]  // read so a bump recomposes
             val snap = Repo.cached(context)
             val listId = prefs[LIST]
-            val first = if (cover) Repo.coverOrder(context, snap.lists).firstOrNull() else snap.lists.firstOrNull()
-            val list = snap.lists.firstOrNull { it.id == listId } ?: if (listId == null || cover) first else null
+            val lists = if (cover) Repo.coverLists(context, snap.lists) else snap.lists
+            val list = lists.firstOrNull { it.id == listId } ?: if (listId == null || cover) lists.firstOrNull() else null
             GlanceTheme {
                 Content(context, list, listId, snap.online)
             }
@@ -113,7 +115,7 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
                     Icon(R.drawable.ic_clear_done, fg, actionRunCallback<ClearAction>(actionParametersOf(P_LIST to list.id)))
                 }
                 Icon(R.drawable.ic_refresh, fg, actionRunCallback<RefreshAction>())
-                if (!cover) {  // on the cover screen the app can't be used anyway
+                if (!cover && list?.isNote != true) {  // on the cover screen the app can't be used anyway
                     Icon(R.drawable.ic_add, fg, actionStartActivity(Intent(open).putExtra(MainActivity.EXTRA_ADD, true)))
                 }
             }
@@ -123,10 +125,27 @@ open class ListWidget(private val cover: Boolean = false) : GlanceAppWidget() {
                     GlanceModifier.clickable(actionRunCallback<RefreshAction>()),
                     style = TextStyle(color = fg),
                 )
+                list.note != null -> Note(list.note, if (cover) null else actionStartActivity(open))
                 list.items.isEmpty() -> Text(context.getString(R.string.nothing_to_do), style = TextStyle(color = fg, fontSize = 14.sp))
                 else -> LazyColumn(GlanceModifier.fillMaxSize()) {
                     items(list.items, itemId = { it.line.toLong() }) { item -> ItemRow(context, list, item, online) }
                 }
+            }
+        }
+    }
+
+    /** One row per line, so that a long note scrolls; capped because a widget's content has a size limit. */
+    @Composable
+    private fun Note(text: String, onClick: androidx.glance.action.Action?) {
+        val lines = text.split("\n").let { if (it.size > MAX_LINES) it.take(MAX_LINES) + "…" else it }
+        LazyColumn(GlanceModifier.fillMaxSize()) {
+            items(lines.size, itemId = { it.toLong() }) { i ->
+                Text(
+                    lines[i].take(MAX_CHARS).ifEmpty { " " },
+                    GlanceModifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick) else it },
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp),
+                    maxLines = 100,
+                )
             }
         }
     }
@@ -218,7 +237,7 @@ class RefreshAction : ActionCallback {
 /** Cover screen: tapping the title shows the next list. */
 class NextListAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val ids = Repo.coverOrder(context).map { it.id }
+        val ids = Repo.coverLists(context).map { it.id }
         if (ids.isEmpty()) return
         updateAppWidgetState(context, glanceId) {
             val i = ids.indexOf(it[ListWidget.LIST] ?: ids.first())

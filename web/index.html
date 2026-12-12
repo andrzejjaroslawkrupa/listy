@@ -23,6 +23,7 @@
   main { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
          gap: 16px; padding: 16px; max-width: 1100px; margin: 0 auto; align-items: start; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  [hidden] { display: none !important; }
   header { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
   h2 { margin: 0; font-size: 17px; font-weight: 600; flex: 1; }
   .count { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
@@ -60,6 +61,20 @@
   form .when button { margin-left: auto; border: 0; border-radius: 8px; padding: 7px 14px; font: inherit;
                       background: var(--accent); color: #fff; cursor: pointer; }
   form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .notetext { padding: 2px 14px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notetext:empty { display: none; }
+  .edit { padding: 12px 14px 14px; }
+  .edit textarea { width: 100%; min-height: 220px; margin-top: 8px; padding: 9px 11px; border: 1px solid var(--line);
+                   border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+  .edit textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .edit .msg { color: var(--danger); font-size: 13px; margin-top: 6px; }
+  .edit .msg:empty { display: none; }
+  .edit .row { display: flex; gap: 8px; margin-top: 8px; }
+  .edit .row button, #new { border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; font: inherit;
+                            background: var(--card); color: var(--text); cursor: pointer; }
+  .edit .row .save { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .edit .row .delete { margin-left: auto; color: var(--danger); }
+  .new { text-align: center; padding: 0 16px 60px; }
   .empty { color: var(--muted); padding: 8px; }
   #status { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--danger);
             color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; display: none; }
@@ -67,6 +82,7 @@
 </head>
 <body>
 <main id="lists"></main>
+<div class="new"><button id="new"></button></div>
 <div id="status"></div>
 <script>
 // UI text: English unless the browser prefers a language listed here. To add one, copy the "en" block.
@@ -74,11 +90,17 @@ const STRINGS = {
   en: {
     noServer: "Can't reach the server", clearDone: "Clear done", name: "Name", addEnter: "Add and press Enter",
     start: "Start", weeksShort: "wk", add: "Add", nothing: "Nothing to do", del: "Delete",
+    newNote: "New note", edit: "Edit", save: "Save", cancel: "Cancel", title: "Title", noteText: "Text",
+    conflict: "This note was changed elsewhere meanwhile. Save again to replace that version with yours.",
+    confirmDel: t => `Delete the note "${t}"?`, confirmCancel: "Discard your changes?",
     span: (n, u) => u === "w" ? `${n} ${n === 1 ? "week" : "weeks"}` : `${n} ${n === 1 ? "day" : "days"}`,
   },
   pl: {
     noServer: "Brak połączenia z serwerem", clearDone: "Usuń zrobione", name: "Nazwa", addEnter: "Dodaj i naciśnij Enter",
     start: "Start", weeksShort: "tyg.", add: "Dodaj", nothing: "Nic do zrobienia", del: "Usuń",
+    newNote: "Nowa notatka", edit: "Edytuj", save: "Zapisz", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
+    conflict: "Ta notatka została w międzyczasie zmieniona gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
+    confirmDel: t => `Usunąć notatkę „${t}”?`, confirmCancel: "Odrzucić zmiany?",
     span: (n, u) => u === "w" ? `${n} tyg.` : `${n} ${n === 1 ? "dzień" : "dni"}`,
   },
 };
@@ -112,6 +134,80 @@ async function post(list, action, body) {
     if (d.lists) render(d.lists);
     showError(r.status === 409 ? "" : (d.error && d.error !== null ? d.error : ""));
   } catch (e) { showError(T.noServer); }
+}
+
+// Editor for a note (list = the note as it was when editing started) or for a new one (list = null).
+// Polling never touches it; a save made on top of someone else's change is refused once (409).
+function editor(list, done) {
+  const el = document.createElement("div");
+  el.className = "edit";
+  el.innerHTML = `<form style="padding:0"><input class="title" autocomplete="off"><textarea></textarea>
+    <div class="msg"></div><div class="row"><button class="save">${T.save}</button>
+    <button type="button" class="cancel">${T.cancel}</button>
+    ${list ? `<button type="button" class="delete">${T.del}</button>` : ""}</div></form>`;
+  const title = el.querySelector(".title"), text = el.querySelector("textarea"), msg = el.querySelector(".msg");
+  title.placeholder = T.title; text.placeholder = T.noteText;
+  title.value = list ? list.title : ""; text.value = list ? list.text : "";
+  let rev = list ? list.rev : undefined;
+  const send = async (path, body) => {
+    const buttons = el.querySelectorAll("button");
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+      const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Todo": "1"},
+                                   body: JSON.stringify(body)});
+      const d = await r.json();
+      if (r.ok) { done(); render(d.lists); return; }
+      if (r.status === 409) rev = d.lists.find(l => l.id === list.id)?.rev;  // saving again replaces that version
+      msg.textContent = r.status === 409 ? T.conflict : d.error;
+    } catch (e) { msg.textContent = T.noServer; }
+    buttons.forEach(b => { b.disabled = false; });
+  };
+  el.querySelector("form").onsubmit = e => {
+    e.preventDefault();
+    if (!title.value.trim()) { title.focus(); return; }
+    send(list ? `/api/${list.id}/save` : "/api/new-note", {title: title.value, text: text.value, rev});
+  };
+  el.querySelector(".cancel").onclick = () => {
+    const changed = title.value !== (list ? list.title : "") || text.value !== (list ? list.text : "");
+    if (!changed || confirm(T.confirmCancel)) done();
+  };
+  if (list) el.querySelector(".delete").onclick = () => {
+    if (confirm(T.confirmDel(list.title))) send(`/api/${list.id}/delete`, {rev});
+  };
+  setTimeout(() => (list ? text : title).focus());
+  return el;
+}
+
+const newButton = document.getElementById("new");
+newButton.textContent = "+ " + T.newNote;
+newButton.onclick = () => {
+  const el = document.createElement("section");
+  el.className = "card";
+  el.append(editor(null, () => { el.remove(); newButton.disabled = false; }));
+  newButton.disabled = true;
+  main.appendChild(el);
+  el.scrollIntoView({block: "nearest"});
+};
+
+function noteCard(list) {
+  const el = document.createElement("section");
+  el.className = "card";
+  el.innerHTML = `<header><h2></h2><button class="icon">${T.edit}</button></header><div class="notetext"></div>`;
+  el.querySelector("button").onclick = () => {
+    const ed = editor(el.note, () => { ed.remove(); el.editing = false; lastJson = ""; for (const c of el.children) c.hidden = false; });
+    for (const c of el.children) c.hidden = true;
+    el.editing = true;
+    el.append(ed);
+  };
+  main.appendChild(el);
+  return cards[list.id] = el;
+}
+
+function renderNote(list) {
+  const el = cards[list.id] || noteCard(list);
+  el.note = list;
+  el.querySelector("h2").textContent = list.title;
+  el.querySelector(".notetext").textContent = list.text;
 }
 
 function card(list) {
@@ -149,7 +245,11 @@ function render(lists) {
   const json = JSON.stringify(lists);
   if (json === lastJson) return;
   lastJson = json;
+  for (const id of Object.keys(cards)) {  // deleted notes; one being edited stays until that is finished
+    if (!cards[id].editing && !lists.some(l => l.id === id)) { cards[id].remove(); delete cards[id]; }
+  }
   for (const list of lists) {
+    if (list.type === "note") { renderNote(list); continue; }
     const el = card(list);
     const open = list.items.filter(i => i.kind === "task" && !i.done).length;
     const h = el.querySelector("h2");

@@ -28,6 +28,17 @@ with a waiting period). They are coloured grey before the date, green for 7 days
 red after that, and are displayed sorted by due date. Lists named in the web config's `dated` key get an add form
 with a start date and a number of weeks.
 
+## Notes
+
+Besides lists there are plain text notes. Set `notes_dir` in the web config (e.g. `"~/notes"`) and every `.md`/`.txt` file
+in that folder is a note; the web page and the Android app can also create and delete them. The text is shown exactly
+as written (no checkboxes, dates or formatting). An optional first line `# Title` names the note, otherwise the file
+name does. Deleted notes are moved to `.trash` in that folder.
+
+Notes can be read and edited on the web page, in the Android and Windows apps and in the Plasma widget (server mode);
+Home Assistant skips them. If a note changed elsewhere while you were editing it, the first save says so instead of
+overwriting it.
+
 ## Languages
 
 Every client is in English, or in Polish when the system (or browser) language is Polish. Adding a language means
@@ -63,7 +74,8 @@ Web page settings live in `~/.config/listy/web.json` (all optional):
   "port": 8770,
   "allowed_hosts": ["myserver"],
   "lists": {"todo": "~/todo.md", "shopping": "~/shopping.md", "reminders": "~/reminders.md"},
-  "dated": ["reminders"]
+  "dated": ["reminders"],
+  "notes_dir": "~/notes"
 }
 ```
 
@@ -103,7 +115,8 @@ Windows 10/11). Local build on Windows: `cd windows && npm ci && npm run tauri b
   (Android's minimum); offline they show the last lists with an "offline" label
 - Galaxy Z Flip cover screen: widget "List (cover screen)" (Settings → Cover screen → Widgets); it starts on the
   first list, tap its title to switch to the next list; on a Flip the app's settings (gear) also have
-  "Order on the cover screen" to set which list comes first and the cycling order
+  "Cover screen": tick which lists and notes are shown there and set their order
+- notes are tabs too: the pencil opens the editor, the page icon at the top makes a new note
 - first start asks for the Listy server URL (the phone must reach it, e.g. over Tailscale; the name must be in `allowed_hosts`)
 
 CI builds `Listy-android.apk`; it is signed with the release key from the repository secrets `LISTY_KEYSTORE_B64`
@@ -114,6 +127,8 @@ Local build: `cd android && ./gradlew assembleRelease` (JDK 17 + Android SDK; se
 ## Web API
 
 `GET /api/lists` · `POST /api/<list>/<add|edit|toggle|delete|clear>` with header `X-Todo: 1` and a JSON body.
+Notes have `type: "note"`, `text` and `rev`: `POST /api/new-note` `{title, text}`, `/api/<note>/save` `{title, text, rev}`,
+`/api/<note>/delete` `{rev}`; `409` if the note is no longer at `rev` (leave `rev` out to skip the check).
 Toggle/delete/edit send `{line, text}` and get `409` if the line changed meanwhile. Dated items carry `due`, `status`
 and, with an offset, `start` + `spanN` + `spanUnit` (`w`/`d`) for clients to word in their own language (`dueText`,
 `startText`, `span` and `from` are older, Polish-worded fields kept for compatibility).

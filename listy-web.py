@@ -10,9 +10,10 @@ Config file (all keys optional):
   {"host": "100.x.y.z", "port": 8770,
    "allowed_hosts": ["myserver"],              # names the page is opened by (Host header check)
    "lists": {"todo": "~/todo.md", "reminders": "~/reminders.md"},   # id -> file, in column order
-   "dated": ["reminders"]}                     # lists whose add form has start date + weeks
+   "dated": ["reminders"],                     # lists whose add form has start date + weeks
+   "notes_dir": "~/notes"}                     # plain text notes: every .md/.txt file in here is one
 """
-import argparse, json, os, socket, sys, threading
+import argparse, hashlib, json, os, re, socket, sys, threading, time, unicodedata
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -21,6 +22,8 @@ import listy as todo  # noqa: E402
 CONFIG = os.path.expanduser("~/.config/listy/web.json")
 LISTS = {"todo": os.path.expanduser("~/todo.md")}  # id -> file; order = column order on the page
 DATED = set()  # lists whose add form has start date + weeks
+NOTES_DIR = None  # folder with the plain text notes; None = notes are off
+MAX_BODY = 1_000_000  # bytes in one request
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}  # + the bind address, config names and their *.ts.net forms
 LOCK = threading.Lock()
 PAGE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "web")
@@ -32,8 +35,95 @@ def snapshot():
         items = todo.parse(todo.load(path))
         title = items[0]["text"] if items and items[0]["kind"] == "title" else lid
         out.append({"id": lid, "title": title, "dated": lid in DATED,
-                    "items": [i for i in items if i["kind"] != "title"]})
-    return out
+                    "type": "list", "items": [i for i in items if i["kind"] != "title"]})
+    return out + [note_json(nid, path) for nid, path in notes()]
+
+
+# --- notes: one plain text file each; an optional first line "# Title" names it, else the file name does ---
+
+def slug(title):
+    t = unicodedata.normalize("NFKD", title.replace("ł", "l").replace("Ł", "L")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:50].strip("-")
+
+
+def note_id(name):
+    """File name -> id that is safe in URLs (names that aren't already get a short hash to stay unique)."""
+    stem, ext = os.path.splitext(name)
+    s = slug(stem)
+    return f"note-{s}" if ext == ".md" and s == stem else f"note-{s or 'x'}-{hashlib.sha1(name.encode()).hexdigest()[:6]}"
+
+
+def read_note(path):
+    """(title, text, rev). rev changes with every change of the file."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    title = os.path.splitext(os.path.basename(path))[0]
+    body = raw.decode("utf-8").replace("\r\n", "\n")
+    first, _, rest = body.partition("\n")
+    if first.startswith("# ") and first[2:].strip():
+        title, body = first[2:].strip(), rest.removeprefix("\n")
+    return title, body.rstrip(), hashlib.sha1(raw).hexdigest()[:16]
+
+
+def notes():
+    """[(id, path)] sorted by title; files that can't be read as text are left out."""
+    if not NOTES_DIR or not os.path.isdir(NOTES_DIR):
+        return []
+    out = []
+    for name in os.listdir(NOTES_DIR):
+        path = os.path.join(NOTES_DIR, name)
+        if name.startswith(".") or not name.endswith((".md", ".txt")) or not os.path.isfile(path):
+            continue
+        try:
+            out.append((read_note(path)[0].casefold(), note_id(name), path))
+        except (OSError, UnicodeDecodeError):
+            continue
+    return [(nid, path) for _, nid, path in sorted(out)]
+
+
+def note_json(nid, path):
+    title, text, rev = read_note(path)
+    # items: the same text line by line, for clients that don't know notes yet
+    items = [{"line": n, "kind": "text", "text": line.strip()} for n, line in enumerate(text.split("\n")) if line.strip()]
+    return {"id": nid, "title": title, "dated": False, "type": "note", "text": text, "rev": rev, "items": items}
+
+
+def write_note(path, title, text):
+    text = text.replace("\r\n", "\n").rstrip()
+    todo.save([f"# {title}", "", *text.split("\n")] if text else [f"# {title}"], path)
+
+
+def new_note(data):
+    """Returns (error, id)."""
+    title = " ".join(str(data.get("title", "")).split())
+    if not NOTES_DIR:
+        return "notes are off: set notes_dir in web.json", None
+    if not title:
+        return "empty", None
+    os.makedirs(NOTES_DIR, exist_ok=True)
+    base = slug(title) or "note"
+    name, n = f"{base}.md", 2
+    while os.path.exists(os.path.join(NOTES_DIR, name)):
+        name, n = f"{base}-{n}.md", n + 1
+    write_note(os.path.join(NOTES_DIR, name), title, str(data.get("text", "")))
+    return None, note_id(name)
+
+
+def act_note(path, action, data):
+    """save {title, text, rev} / delete {rev}; without rev it applies whatever the file holds now."""
+    title, _, rev = read_note(path)
+    if action not in ("save", "delete"):
+        return "bad action"
+    if data.get("rev") and data["rev"] != rev:
+        return "changed"
+    if action == "save":
+        write_note(path, " ".join(str(data.get("title", "")).split()) or title, str(data.get("text", "")))
+    else:  # kept in .trash, never really deleted
+        trash = os.path.join(NOTES_DIR, ".trash")
+        os.makedirs(trash, exist_ok=True)
+        stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}"
+        os.replace(path, os.path.join(trash, f"{stamp}-{os.path.basename(path)}"))
+    return None
 
 
 def act(lid, action, data):
@@ -123,18 +213,29 @@ class Handler(BaseHTTPRequestHandler):
         # which we never answer, so other websites open in the same browser can't edit the lists
         if not self.host_ok() or self.headers.get("X-Todo") != "1":
             return self.send(403, {"error": "forbidden"})
-        parts = self.path.strip("/").split("/")  # api/<list>/<action>
-        if len(parts) != 3 or parts[0] != "api" or parts[1] not in LISTS:
-            return self.send(404, {"error": "not found"})
+        parts = self.path.strip("/").split("/")  # api/<list or note>/<action> or api/new-note
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            self.close_connection = True
+            return self.send(413, {"error": "too long"})
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 10000)
             data = json.loads(self.rfile.read(n) or b"{}")
+            extra = {}
             with LOCK:
-                err = act(parts[1], parts[2], data)
+                if parts == ["api", "new-note"]:
+                    err, extra["id"] = new_note(data)
+                elif len(parts) != 3 or parts[0] != "api":
+                    return self.send(404, {"error": "not found"})
+                elif parts[1] in LISTS:
+                    err = act(parts[1], parts[2], data)
+                elif parts[1] in (found := dict(notes())):
+                    err = act_note(found[parts[1]], parts[2], data)
+                else:
+                    return self.send(404, {"error": "not found"})
                 lists = snapshot()
         except Exception as e:  # noqa: BLE001
             return self.send(400, {"error": str(e)})
-        self.send(409 if err == "changed" else 400 if err else 200, {"error": err, "lists": lists})
+        self.send(409 if err == "changed" else 400 if err else 200, {"error": err, "lists": lists, **extra})
 
 
 class Server(ThreadingHTTPServer):
@@ -148,7 +249,7 @@ class Server(ThreadingHTTPServer):
 
 def load_config(path):
     """Apply the config file (if any); returns it so main can take host/port from it."""
-    global LISTS, DATED
+    global LISTS, DATED, NOTES_DIR
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
@@ -156,6 +257,7 @@ def load_config(path):
     if cfg.get("lists"):
         LISTS = {k: os.path.expanduser(v) for k, v in cfg["lists"].items()}
     DATED = set(cfg.get("dated", []))
+    NOTES_DIR = os.path.expanduser(cfg["notes_dir"]) if cfg.get("notes_dir") else None
     ALLOWED_HOSTS.update(h.lower() for h in cfg.get("allowed_hosts", []))
     return cfg
 

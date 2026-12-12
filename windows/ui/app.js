@@ -3,9 +3,11 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const ID = window.LIST_ID;
 const $ = s => document.querySelector(s);
-const ul = $("ul"), form = $("form"), inp = $(".name"), when = $(".when");
+const ul = $("ul"), form = $("form:not(.editor)"), inp = $(".name"), when = $(".when");
 const start = $(".start"), weeks = $(".weeks"), statusEl = $(".status");
+const noteEl = $(".note"), editor = $(".editor"), editBtn = $(".editnote"), noteTitle = $(".notetitle"), noteText = $("textarea");
 let lastJson = "", online = false, dated = false;
+let note = null, rev, editing = false;  // note = last version from the server; rev = the one a save replaces
 
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const showError = msg => { statusEl.textContent = msg || ""; };
@@ -30,12 +32,53 @@ function setOnline(on) {
   online = on;
   $(".offline").hidden = on;
   for (const el of form.querySelectorAll("input, button")) el.disabled = !on;
+  for (const b of [editBtn, editor.querySelector("button")]) b.disabled = !on;
   if (on && statusEl.textContent === T.noServer) showError("");
+}
+
+function setEditing(on) {
+  editing = on;
+  editor.hidden = !on;
+  noteEl.hidden = on;
+  $("header h2").style.visibility = on ? "hidden" : "";
+  editBtn.hidden = on;
+  if (on) {
+    rev = note.rev; noteTitle.value = note.title; noteText.value = note.text;
+    noteText.focus();
+  } else showError("");
+}
+
+// the text being edited is never touched by polling; a save on top of someone else's change is refused once (409)
+async function saveNote() {
+  if (!online || !noteTitle.value.trim()) return;
+  const btn = editor.querySelector("button");
+  btn.disabled = true;
+  try {
+    const r = await invoke("act", { list: ID, action: "save", body: { title: noteTitle.value, text: noteText.value, rev } });
+    if (r.status === 200) setEditing(false);
+    else if (r.status === 409) { rev = undefined; showError(T.conflict); }
+    else showError(r.error);
+  } catch (e) { showError(online ? String(e) : T.noServer); }
+  btn.disabled = !online;
+}
+
+function renderNote(list) {
+  note = list;
+  document.title = list.title;
+  $(".title").textContent = list.title;
+  noteEl.textContent = list.text;
+  ul.hidden = form.hidden = true;
+  noteEl.hidden = editing;
+  editBtn.hidden = editing;
 }
 
 function render(lists) {
   const list = (lists || []).find(l => l.id === ID);
-  if (!list) return;
+  if (!list) {  // note deleted on the server
+    if (note && !editing && lists) invoke("hide_list", { id: ID });
+    return;
+  }
+  if (list.type === "note") return renderNote(list);
   const json = JSON.stringify(list);
   if (json === lastJson) return;
   lastJson = json;
@@ -101,9 +144,12 @@ form.onsubmit = e => {
   act("add", { text });
   inp.value = "";
 };
+editBtn.onclick = () => { if (online) setEditing(true); };
+editor.onsubmit = e => { e.preventDefault(); saveNote(); };
+editor.querySelector(".cancel").onclick = () => setEditing(false);
 $(".clear").onclick = () => act("clear");
 $(".hide").onclick = () => invoke("hide_list", { id: ID });
-document.addEventListener("contextmenu", e => { if (!e.target.closest("input")) e.preventDefault(); });
+document.addEventListener("contextmenu", e => { if (!e.target.closest("input, textarea, .note")) e.preventDefault(); });
 
 listen("lists", e => { setOnline(e.payload.online); render(e.payload.lists); });
 listen("locked", e => setLocked(e.payload));
