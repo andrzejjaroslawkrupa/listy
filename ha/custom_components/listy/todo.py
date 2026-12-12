@@ -19,6 +19,7 @@ from homeassistant.components.todo import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator, UpdateFailed
 
@@ -69,7 +70,22 @@ async def async_setup_platform(hass: HomeAssistant, config, async_add_entities, 
     await coordinator.async_refresh()
     if not coordinator.data:
         raise HomeAssistantError("listy: listy-web not reachable at setup")
-    async_add_entities(ListyList(coordinator, api, lid) for lid in coordinator.data)
+    entities = [ListyList(coordinator, api, lid) for lid in coordinator.data]
+    _take_over_old_entities(hass, entities)
+    async_add_entities(entities)
+
+
+def _take_over_old_entities(hass: HomeAssistant, entities: list[ListyList]) -> None:
+    """This integration used to be called desktop_todo. Its registry entries would keep the entity ids
+    (e.g. todo.personal_projects) and the new entities would get a "_2" suffix, so remove the old entries
+    and reuse their entity ids: dashboards and automations keep working."""
+    reg = er.async_get(hass)
+    for entity in entities:
+        old = reg.async_get_entity_id("todo", "desktop_todo", f"desktop_todo_{entity.list_id}")
+        if old:
+            reg.async_remove(old)
+            entity.entity_id = old
+            _LOGGER.info("took over %s from the old desktop_todo integration", old)
 
 
 def _span(n: int, unit: str, lang: str) -> str:
@@ -104,6 +120,7 @@ class ListyList(CoordinatorEntity, TodoListEntity):
         super().__init__(coordinator)
         self._api = api
         self._list_id = list_id
+        self.list_id = list_id
         self._attr_unique_id = f"listy_{list_id}"
         self._attr_name = coordinator.data[list_id]["title"]
         self._raw: dict[str, tuple[int, str, str]] = {}  # uid -> (line, raw text, display text)
@@ -122,7 +139,7 @@ class ListyList(CoordinatorEntity, TodoListEntity):
             seen[r] = seen.get(r, 0) + 1
             raw[uid] = (t["line"], r, t["text"])
             due = datetime.date.fromisoformat(t["due"]) if t.get("due") else None
-            desc = _start_line(t, self.hass.config.language if self.hass else "en")
+            desc = _start_line(t, self.coordinator.hass.config.language)
             items.append(TodoItem(
                 uid=uid, summary=t["text"], due=due, description=desc,
                 status=TodoItemStatus.COMPLETED if t["done"] else TodoItemStatus.NEEDS_ACTION,

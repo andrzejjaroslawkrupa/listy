@@ -48,7 +48,7 @@ jobs:
       - name: Widget's bundled listy.py matches listy.py
         run: cmp listy.py plasmoid/contents/code/listy.py
       - name: Shell scripts
-        run: shellcheck install.sh plasmoid/translate/build.sh
+        run: shellcheck install.sh plasmoid/translate/build.sh tools/*.sh
       - name: Widget translations up to date (run plasmoid/translate/build.sh after changing i18n texts)
         run: |
           sudo apt-get install -y -qq gettext > /dev/null
@@ -150,7 +150,7 @@ jobs:
       - name: Build packages
         run: |
           mkdir -p dist
-          (cd plasmoid && zip -qr ../dist/listy.plasmoid .)
+          (cd plasmoid && zip -qr ../dist/listy.plasmoid metadata.json contents)
           (cd ha/custom_components && zip -qr ../../dist/listy-ha.zip listy -x '*/__pycache__/*')
           tar czf dist/listy-web.tar.gz listy.py listy-web.py listy-web.service install.sh web
           cp windows-dist/*.exe dist/
