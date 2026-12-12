@@ -1,6 +1,6 @@
 [package]
 name = "listy"
-version = "1.1.0"
+version = "1.2.0"
 description = "Listy todo lists on the Windows desktop (talks to listy-web)"
 edition = "2021"
 publish = false
