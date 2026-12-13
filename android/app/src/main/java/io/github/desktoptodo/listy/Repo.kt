@@ -1,7 +1,6 @@
 package io.github.desktoptodo.listy
 
 import android.content.Context
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -11,7 +10,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.desktoptodo.listy.widget.CoverWidget
+import io.github.desktoptodo.listy.widget.CoverWidgetReceiver
 import io.github.desktoptodo.listy.widget.ListWidget
+import io.github.desktoptodo.listy.widget.ListWidgetReceiver
 import io.github.desktoptodo.listy.widget.Render
 import io.github.desktoptodo.listy.widget.ListWidget.Companion.REV
 import kotlinx.coroutines.Dispatchers
@@ -174,9 +175,8 @@ object Repo {
     }
 
     suspend fun updateWidgets(c: Context) {
-        val m = GlanceAppWidgetManager(c)
-        for (widget in listOf(ListWidget(), CoverWidget())) {
-            for (id in m.getGlanceIds(widget.javaClass)) {
+        for ((widget, receiver) in listOf(ListWidget() to ListWidgetReceiver::class.java, CoverWidget() to CoverWidgetReceiver::class.java)) {
+            for (id in Render.placed(c, receiver)) {
                 updateAppWidgetState(c, id) { it[REV] = (it[REV] ?: 0) + 1 }
                 Render.one(c, widget, id)
             }
@@ -268,17 +268,16 @@ object Repo {
     suspend fun setCover(c: Context, ids: List<String>, hidden: Set<String>) {
         prefs(c).edit().putString("coverOrder", ids.joinToString(","))
             .putString("coverHidden", hidden.joinToString(",")).apply()
-        val m = GlanceAppWidgetManager(c)
-        for (id in m.getGlanceIds(CoverWidget::class.java)) {  // start again from the (new) first list
+        for (id in Render.placed(c, CoverWidgetReceiver::class.java)) {  // start again from the (new) first list
             updateAppWidgetState(c, id) { it.remove(ListWidget.LIST) }
         }
         updateWidgets(c)
     }
 
     /** Galaxy Z Flip (SM-F7xx) or a cover widget already placed: only then are the cover screen settings shown. */
-    suspend fun hasCoverScreen(c: Context): Boolean =
+    fun hasCoverScreen(c: Context): Boolean =
         android.os.Build.MANUFACTURER.equals("samsung", true) && android.os.Build.MODEL.uppercase().startsWith("SM-F7") ||
-            GlanceAppWidgetManager(c).getGlanceIds(CoverWidget::class.java).isNotEmpty()
+            Render.placed(c, CoverWidgetReceiver::class.java).isNotEmpty()
 
     fun unschedule(c: Context) = WorkManager.getInstance(c).cancelUniqueWork("sync")
 }

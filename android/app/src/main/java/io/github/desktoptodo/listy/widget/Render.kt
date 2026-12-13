@@ -2,12 +2,14 @@ package io.github.desktoptodo.listy.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.compose
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
@@ -15,6 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 
 /**
  * Draws widgets right away, in this process.
@@ -26,19 +31,33 @@ import kotlinx.coroutines.launch
  */
 object Render {
     private const val TAG = "ListyWidget"
+    private val drawing = Mutex()
 
     fun widgetFor(c: Context, appWidgetId: Int): GlanceAppWidget {
         val provider = AppWidgetManager.getInstance(c).getAppWidgetInfo(appWidgetId)?.provider?.className
         return if (provider == CoverWidgetReceiver::class.java.name) CoverWidget() else ListWidget()
     }
 
-    suspend fun one(c: Context, widget: GlanceAppWidget, glanceId: GlanceId) {
+    /**
+     * All placed widgets of one kind, as Android knows them. Not Glance's getGlanceIds(): that goes by a saved
+     * map of widget class names, which the release build shortens differently in every version and which is
+     * only refreshed by the super.onUpdate() we skip. After an app update it finds nothing, so nothing is redrawn.
+     */
+    fun placed(c: Context, receiver: Class<out GlanceAppWidgetReceiver>): List<GlanceId> {
+        val m = GlanceAppWidgetManager(c)
+        return AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, receiver)).map { m.getGlanceIdBy(it) }
+    }
+
+    /** One at a time: Glance cancels a drawing when another one of the same widget starts. */
+    suspend fun one(c: Context, widget: GlanceAppWidget, glanceId: GlanceId): Unit = drawing.withLock {
         val m = GlanceAppWidgetManager(c)
         val appWidgetId = m.getAppWidgetId(glanceId)
         val am = AppWidgetManager.getInstance(c)
         try {
             val state = getAppWidgetState<Preferences>(c, PreferencesGlanceStateDefinition, glanceId)
-            val views = widget.compose(c, glanceId, options = am.getAppWidgetOptions(appWidgetId), state = state)
+            val views = withTimeout(8000) {  // never let a stuck drawing block the next ones
+                widget.compose(c, glanceId, options = am.getAppWidgetOptions(appWidgetId), state = state)
+            }
             am.updateAppWidget(appWidgetId, views)
         } catch (e: Exception) {
             Log.w(TAG, "direct draw of widget $appWidgetId failed, falling back to Glance", e)
