@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -122,21 +125,37 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 Repo.updateWidgets(this@MainActivity)  // opening the app always redraws the widgets
                 while (true) {
-                    if (Repo.url(this@MainActivity).isNotEmpty()) Repo.refresh(this@MainActivity)
+                    if (Repo.url(this@MainActivity).isNotEmpty()) {
+                        Repo.refresh(this@MainActivity)
+                        Repo.refreshSecrets(this@MainActivity)
+                    }
                     delay(3000)
                 }
             }
         }
         setContent {
             ListyTheme {
+                // no screenshots or picture in the recent apps while an encrypted note is open
+                val secret = Secrets.open
+                LaunchedEffect(secret != null) { protect(secret != null) }
                 var setup by remember { mutableStateOf(Repo.url(this).isEmpty()) }
                 if (setup) {
                     Surface(Modifier.fillMaxSize()) { SetupScreen(onDone = { setup = false }) }
                 } else {
                     var editing by rememberSaveable { mutableStateOf<String?>(null) }  // note id, "" = a new note
+                    var newSecret by rememberSaveable { mutableStateOf<String?>(null) }  // title of a new encrypted note
                     var newTitle by rememberSaveable { mutableStateOf("") }
-                    when (val id = editing) {
-                        null -> Lists(onSettings = { setup = true }, onEdit = { editing = it }, onNewNote = { newTitle = it; editing = "" })
+                    if (secret?.editing == true) {
+                        Surface(Modifier.fillMaxSize()) { SecretEditor(secret) { openId -> openId?.let { openList = it } } }
+                    } else if (newSecret != null) {
+                        Surface(Modifier.fillMaxSize()) {
+                            NewPasswordPage(newSecret!!, onCancel = { newSecret = null }) { key ->
+                                Secrets.open = OpenSecret(null, null, newSecret!!, "", key)  // opens the editor
+                                newSecret = null
+                            }
+                        }
+                    } else when (val id = editing) {
+                        null -> Lists(onSettings = { setup = true }, onEdit = { editing = it }, onNewNote = { newTitle = it; editing = "" }, onNewSecret = { newSecret = it })
                         else -> Surface(Modifier.fillMaxSize()) {
                             NoteEditor(id.ifEmpty { null }, newTitle) { openId ->
                                 openId?.let { openList = it }
@@ -147,6 +166,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun protect(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        // stays on once the app is left, as that is when Android takes the picture for the recent apps
+        if (on) window.addFlags(flag) else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) window.clearFlags(flag)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        protect(Secrets.open != null)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) Secrets.leave()  // not when the phone is only turned
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -161,12 +196,13 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Lists(onSettings: () -> Unit, onEdit: (String) -> Unit, onNewNote: (String) -> Unit) {
+    private fun Lists(onSettings: () -> Unit, onEdit: (String) -> Unit, onNewNote: (String) -> Unit, onNewSecret: (String) -> Unit) {
         var dialog by rememberSaveable { mutableStateOf<String?>(null) }  // id of the list being changed, "" = new
         val snap by Repo.state.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
-        val lists = snap.lists
+        val secrets by Repo.secrets.collectAsStateWithLifecycle()
+        val lists = snap.lists + secrets
         val pager = rememberPagerState { lists.size }
         val current = lists.getOrNull(pager.currentPage)
 
@@ -176,6 +212,12 @@ class MainActivity : ComponentActivity() {
                 pager.scrollToPage(i)
                 openList = null
             }
+        }
+        // an encrypted note is locked again when another tab is opened or it was changed elsewhere
+        LaunchedEffect(current?.id, current?.rev, openList) {
+            delay(300)  // let a switch to the note's own tab finish first (restarts when one of the keys changes)
+            val s = Secrets.open
+            if (s != null && !s.editing && openList == null && (s.id != current?.id || s.rev != current?.rev)) Secrets.open = null
         }
         LaunchedEffect(snap.error) { snap.error?.takeIf { snap.online }?.let { snackbar.showSnackbar(it) } }
 
@@ -190,8 +232,14 @@ class MainActivity : ComponentActivity() {
                         if (current?.anyDone == true && snap.online) {
                             TextButton(onClick = { act(current.id, "clear") }) { Text(stringResource(R.string.clear_done)) }
                         }
-                        if (current != null) {
-                            IconButton(onClick = { if (current.isNote) onEdit(current.id) else dialog = current.id }, enabled = snap.online) {
+                        val open = Secrets.open?.takeIf { it.id == current?.id }
+                        if (open != null) {
+                            IconButton(onClick = { Secrets.open = null }) { Icon(Icons.Filled.Lock, stringResource(R.string.lock)) }
+                        }
+                        if (current != null && (current.secret == null || open != null)) {
+                            IconButton(onClick = {
+                                if (open != null) open.editing = true else if (current.isNote) onEdit(current.id) else dialog = current.id
+                            }, enabled = snap.online) {
                                 Icon(Icons.Filled.Edit, stringResource(R.string.edit))
                             }
                         }
@@ -223,6 +271,7 @@ class MainActivity : ComponentActivity() {
                             onClick = { scope.launch { pager.animateScrollToPage(i) } },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (l.secret != null) Icon(Icons.Filled.Lock, stringResource(R.string.type_secret), Modifier.padding(end = 4.dp).size(14.dp))
                                     Text(l.title)
                                     if (l.open > 0) {
                                         Spacer(Modifier.width(6.dp))
@@ -236,13 +285,13 @@ class MainActivity : ComponentActivity() {
                 // the pager already knows the new page count while it still has the previous `lists`, hence getOrNull
                 HorizontalPager(pager, Modifier.weight(1f), key = { lists.getOrNull(it)?.id ?: "page $it" }) { page ->
                     val l = lists.getOrNull(page) ?: return@HorizontalPager
-                    if (l.note != null) NotePage(l) else ListPage(l, snap.online, ::act)
+                    if (l.secret != null) SecretPage(l) else if (l.note != null) NotePage(l) else ListPage(l, snap.online, ::act)
                 }
                 current?.takeIf { !it.isNote }?.let { AddBar(it, snap.online, focusAdd && openList == null) { text -> act(it.id, "add", JSONObject().put("text", text)) } }
             }
         }
         dialog?.let { id ->
-            ListDialog(lists.firstOrNull { it.id == id }, onNewNote) { openId ->
+            ListDialog(snap.lists.firstOrNull { it.id == id }, onNewNote, onNewSecret) { openId ->
                 openId?.let { openList = it }
                 dialog = null
             }
@@ -408,7 +457,7 @@ class MainActivity : ComponentActivity() {
 
 /** New list or note ([list] == null: asks which), or a list's title and whether its items have dates. */
 @Composable
-fun ListDialog(list: TodoList?, onNewNote: (String) -> Unit, onDone: (openId: String?) -> Unit) {
+fun ListDialog(list: TodoList?, onNewNote: (String) -> Unit, onNewSecret: (String) -> Unit, onDone: (openId: String?) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var type by rememberSaveable { mutableStateOf("list") }
@@ -443,7 +492,7 @@ fun ListDialog(list: TodoList?, onNewNote: (String) -> Unit, onDone: (openId: St
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (list == null) {
-                    for ((t, label) in listOf("list" to R.string.type_list, "dated" to R.string.type_dated, "note" to R.string.note)) {
+                    for ((t, label) in listOf("list" to R.string.type_list, "dated" to R.string.type_dated, "note" to R.string.note, "secret" to R.string.type_secret)) {
                         Row(
                             Modifier.fillMaxWidth().selectable(type == t, role = Role.RadioButton) { type = t }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -476,6 +525,7 @@ fun ListDialog(list: TodoList?, onNewNote: (String) -> Unit, onDone: (openId: St
                 when {
                     list != null -> run(list.id) { Repo.renameList(ctx, list.id, title.trim(), dated) }
                     type == "note" -> { onDone(null); onNewNote(title.trim()) }  // its text comes next, in the editor
+                    type == "secret" -> { onDone(null); onNewSecret(title.trim()) }  // first its password
                     else -> run(null) { Repo.newList(ctx, title.trim(), type == "dated") }
                 }
             }) { Text(stringResource(if (list == null) R.string.create else R.string.save)) }

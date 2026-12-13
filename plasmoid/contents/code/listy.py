@@ -17,7 +17,7 @@
 Every file starts with a small header that says what it is, then its title:
 
   ---
-  type: list        (or: dated = list with dates, note)
+  type: list        (or: dated = list with dates, note, secret = note encrypted by the Android app)
   order: 1          (position among the others; optional)
   ---
   # Shopping
@@ -29,7 +29,10 @@ Without a header, a file with checkboxes is a list and any other file is a note.
 import contextlib, datetime, fcntl, hashlib, json, os, re, sys, time, unicodedata
 
 CONFIG = os.path.expanduser(os.environ.get("LISTY_CONFIG", "~/.config/listy/web.json"))
-TYPES = ("list", "dated", "note")
+TYPES = ("list", "dated", "note", "secret")
+# An encrypted note's text. Encrypted and decrypted only in the app (see "Encrypted notes" in the README);
+# here it is checked to be in this form, so that readable text is never stored by mistake.
+SECRET = re.compile(r"listy-secret-1\.\d+\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}")
 TASK = re.compile(r"^(\s*)[-*] \[( |x|X)\] ?(.*)$")
 META = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*?)\s*$")
 # optional date at the end of an item: @2026-11-21, @21.11.2026, @21.11.26, plus an offset +6w / +6t (tygodnie) / +10d
@@ -142,7 +145,11 @@ class Doc:
 
     @property
     def is_note(self):
-        return self.kind == "note"
+        return self.kind in ("note", "secret")
+
+    @property
+    def is_secret(self):
+        return self.kind == "secret"
 
     @property
     def text(self):
@@ -153,6 +160,8 @@ class Doc:
         return "\n".join(body).rstrip()
 
     def json(self):
+        if self.is_secret:
+            return {"id": self.id, "title": self.title, "type": "secret", "rev": self.rev, "text": self.text}
         out = {"id": self.id, "title": self.title, "type": "note" if self.is_note else "list",
                "dated": self.kind == "dated", "rev": self.rev}
         if self.is_note:
@@ -228,7 +237,9 @@ class Store:
             next((d for d in docs if d.title.casefold() == name.casefold()), None)
 
     def snapshot(self):
-        return [d.json() for d in self.docs()]
+        """Everything except encrypted notes: those are only given out by "secrets", so that widgets and other
+        clients that show whatever is in here never get one."""
+        return [d.json() for d in self.docs() if not d.is_secret]
 
     def new(self, data):
         """{type, title, text}; returns (error, id)."""
@@ -237,6 +248,8 @@ class Store:
             return "bad type", None
         if not title:
             return "empty", None
+        if kind == "secret" and not SECRET.fullmatch(str(data.get("text") or "")):
+            return "not encrypted", None
         os.makedirs(self.dir, exist_ok=True)
         docs = self.docs()
         base, n = slug(title) or kind, 1
@@ -245,7 +258,7 @@ class Store:
             n += 1
             did = f"{base}-{n}"
         order = max([d.order or 0 for d in docs] + [len(docs) if self.extra else 0]) + 1
-        text = str(data.get("text") or "").rstrip() if kind == "note" else ""
+        text = str(data.get("text") or "").rstrip() if kind in ("note", "secret") else ""
         save(["---", f"type: {kind}", f"order: {order}", "---", f"# {title}", "", *split(text)],
              os.path.join(self.dir, f"{did}.md"))
         return None, did
@@ -277,6 +290,8 @@ class Store:
         if doc.is_note:
             if action != "save":
                 return "bad action"
+            if doc.is_secret and not SECRET.fullmatch(str(data.get("text") or "")):
+                return "not encrypted"
             doc.retitle(one_line(data.get("title")) or doc.title)
             lines = [*doc.lines[:doc.start + 1], "", *split(str(data.get("text") or "").rstrip())]
             return save(lines if "type" in doc.meta else set_header(lines, type="note"), doc.path)
@@ -289,9 +304,11 @@ class Store:
         return save(lines, doc.path)
 
     def api(self, path, data=None):
-        """(HTTP status, answer) for "lists", "new" or "<id>/<action>": the web API, also used by the widget."""
+        """(HTTP status, answer) for "lists", "secrets", "new" or "<id>/<action>": the web API, also used by the widget."""
         if path == "lists" and data is None:
             return 200, self.snapshot()
+        if path == "secrets" and data is None:
+            return 200, [d.json() for d in self.docs() if d.is_secret]
         data, extra = data or {}, {}
         with self.lock():
             did, _, action = path.partition("/")
@@ -461,6 +478,8 @@ def migrate(path=None):
 
 
 def show(doc):
+    if doc.is_secret:
+        return print(f"# {doc.title}\n\n(encrypted: open it in the Android app)")
     if doc.is_note:
         return print(f"# {doc.title}\n\n{doc.text}".rstrip())
     n = 0
@@ -490,7 +509,7 @@ def main(a, store=None):
         for d in store.docs():
             print(f"{d.id:20} {d.kind:6} {d.title}")
         return None
-    if cmd == "new" and len(rest) > 1 and rest[0] in TYPES:
+    if cmd == "new" and len(rest) > 1 and rest[0] in TYPES[:3]:
         path, data = "new", {"type": rest[0], "title": " ".join(rest[1:])}
     else:
         doc = store.find(name) if name else next((d for d in store.docs() if not d.is_note), None)

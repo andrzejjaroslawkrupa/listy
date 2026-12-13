@@ -18,7 +18,7 @@ also edit, add or remove files by hand.
 
 ```markdown
 ---
-type: list                                ← list, dated (a list whose items have dates) or note
+type: list                                ← list, dated (a list whose items have dates), note or secret (encrypted note)
 order: 1                                  ← position among the others (optional)
 ---
 # Title
@@ -37,6 +37,12 @@ green for 7 days after it, yellow the next 7 and red after that, and are display
 
 **Notes** are plain text, shown exactly as written. If a note changed elsewhere while you were editing it, the first save
 says so instead of overwriting it.
+
+**Encrypted notes** are made and read only in the Android app, with a password asked for every time: the note locks again
+when you leave the app or open another tab. The phone encrypts the text, so the server, its backups and the network only see
+`listy-secret-1.<iterations>.<salt>.<iv>.<ciphertext>` (base64url; AES-256-GCM, key = PBKDF2-HMAC-SHA256 of the password, the
+first three fields as additional data). The title is not encrypted. A forgotten password can't be recovered. They are not in
+`/api/lists`, so widgets, Home Assistant and the other apps never show them.
 
 ## Languages
 
@@ -133,6 +139,7 @@ Local build: `cd android && ./gradlew assembleRelease` (JDK 17 + Android SDK; se
 
 `GET /api/lists` gives everything: `id`, `title`, `type` (`list`/`note`), `dated`, `rev`, `items`, and a note's `text`.
 Changes are `POST` with header `X-Todo: 1` and a JSON body, and answer with all lists as they are afterwards:
+`GET /api/secrets` gives the encrypted notes: `id`, `title`, `type` (`secret`), `rev`, `text` (encrypted); they are made and changed like notes.
 
 | Path | Body |
 |---|---|

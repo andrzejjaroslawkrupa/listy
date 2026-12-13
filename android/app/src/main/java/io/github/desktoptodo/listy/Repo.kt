@@ -56,8 +56,9 @@ data class Item(
 data class TodoList(val id: String, val title: String, val dated: Boolean, val items: List<Item>,
     val note: String? = null,  // plain text note: its text (lists: null)
     val rev: String? = null,   // note's revision, sent back when saving
+    val secret: String? = null,  // encrypted note: its encrypted text, see SecretKey
 ) {
-    val isNote get() = note != null
+    val isNote get() = note != null || secret != null
     val open get() = items.count { it.kind == "task" && !it.done }
     val anyDone get() = items.any { it.done }
 }
@@ -76,13 +77,17 @@ object Repo {
     private val _state = MutableStateFlow(Snapshot(emptyList(), online = true))
     val state: StateFlow<Snapshot> = _state
     private var loaded = false
+    private val _secrets = MutableStateFlow(emptyList<TodoList>())
+    /** Encrypted notes. Kept apart from [state] on purpose: widgets and their settings only know what is in there. */
+    val secrets: StateFlow<List<TodoList>> = _secrets
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun url(c: Context): String = prefs(c).getString("url", "") ?: ""
     fun setUrl(c: Context, url: String) {
-        prefs(c).edit().putString("url", url.trim().trimEnd('/')).remove("cache").apply()
+        prefs(c).edit().putString("url", url.trim().trimEnd('/')).remove("cache").remove("secrets").apply()
         _state.value = Snapshot(emptyList(), online = true)
+        _secrets.value = emptyList()
     }
 
     /** Last known lists (from memory or the on-disk cache). */
@@ -90,6 +95,7 @@ object Repo {
         if (!loaded) {
             val p = prefs(c)
             _state.value = Snapshot(parse(p.getString("cache", "[]") ?: "[]"), p.getBoolean("online", true))
+            _secrets.value = parseSecrets(p.getString("secrets", "[]") ?: "[]")
             loaded = true
         }
         return _state.value
@@ -102,6 +108,25 @@ object Repo {
         } catch (e: IOException) {
             store(c, null, online = false, error = message(c, e))
         }
+    }
+
+    /** Only needed while the app is open. Offline, or with a server that doesn't know them, the last known ones stay. */
+    suspend fun refreshSecrets(c: Context) {
+        cached(c)
+        val json = try {
+            request(url(c) + "/api/secrets")
+        } catch (e: IOException) {
+            return
+        }
+        val p = prefs(c)
+        if (json != p.getString("secrets", "[]")) p.edit().putString("secrets", json).apply()
+        _secrets.value = parseSecrets(json)
+    }
+
+    /** [blob]: the text, already encrypted. */
+    suspend fun saveSecret(c: Context, id: String?, title: String, blob: String, rev: String?): ItemResult {
+        val data = JSONObject().put("title", title).put("text", blob)
+        return if (id == null) item(c, "new", data.put("type", "secret")) else item(c, "$id/save", data.put("rev", rev))
     }
 
     /** Sends an action; the server answers with all lists (also on 409 = the file changed meanwhile). */
@@ -141,12 +166,14 @@ object Repo {
         return try {
             val body = JSONObject(request(url(c) + "/api/" + path, data.toString()))
             store(c, body.getJSONArray("lists").toString(), online = true)
+            refreshSecrets(c)
             ItemResult(true, id = body.optString("id").ifEmpty { null })
         } catch (e: HttpError) {
             refresh(c)
+            refreshSecrets(c)
             when {
                 e.code == 409 -> ItemResult(false, conflict = true)
-                path == "new" && e.code == 404 -> ItemResult(false, error = c.getString(R.string.server_old))
+                path == "new" && (e.code == 404 || e.code == 400 && data.optString("type") == "secret") -> ItemResult(false, error = c.getString(R.string.server_old))
                 else -> ItemResult(false, error = message(c, e))
             }
         } catch (e: IOException) {
@@ -204,6 +231,16 @@ object Repo {
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun parseSecrets(json: String): List<TodoList> = try {
+        val arr = JSONArray(json)
+        List(arr.length()) { i ->
+            val l = arr.getJSONObject(i)
+            TodoList(l.getString("id"), l.getString("title"), false, emptyList(), rev = l.getString("rev"), secret = l.getString("text"))
+        }
+    } catch (e: org.json.JSONException) {
+        emptyList()
     }
 
     fun parse(json: String): List<TodoList> = try {

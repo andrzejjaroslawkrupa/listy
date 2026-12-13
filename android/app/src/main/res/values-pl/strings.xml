@@ -70,4 +70,16 @@
         <item quantity="many">%1$d dni</item>
         <item quantity="other">%1$d dnia</item>
     </plurals>
+    <string name="type_secret">Notatka zaszyfrowana</string>
+    <string name="password">Hasło</string>
+    <string name="password_again">Powtórz hasło</string>
+    <string name="password_differs">Hasła się różnią</string>
+    <string name="password_warning">Tekst jest szyfrowany na tym telefonie. Jeśli zapomnisz hasła, nikt go nie odzyska. Tytuł pozostaje czytelny. Zaszyfrowanych notatek nie można pokazać w widżetach.</string>
+    <string name="unlock">Odblokuj</string>
+    <string name="lock">Zablokuj</string>
+    <string name="wrong_password">Złe hasło</string>
+    <string name="secret_unsupported">Ta notatka wymaga nowszej wersji aplikacji</string>
+    <string name="change_password">Zmień hasło</string>
+    <string name="title_not_encrypted">Tytuł (nieszyfrowany)</string>
+    <string name="set_password">Ustaw hasło</string>
 </resources>

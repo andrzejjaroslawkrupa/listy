@@ -68,4 +68,16 @@
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
     </plurals>
+    <string name="type_secret">Encrypted note</string>
+    <string name="password">Password</string>
+    <string name="password_again">Password again</string>
+    <string name="password_differs">The passwords differ</string>
+    <string name="password_warning">The text is encrypted on this phone. Nobody can recover it if you forget the password. The title stays readable. Encrypted notes can\'t be shown in widgets.</string>
+    <string name="unlock">Unlock</string>
+    <string name="lock">Lock</string>
+    <string name="wrong_password">Wrong password</string>
+    <string name="secret_unsupported">This note needs a newer version of the app</string>
+    <string name="change_password">Change password</string>
+    <string name="title_not_encrypted">Title (not encrypted)</string>
+    <string name="set_password">Set password</string>
 </resources>

@@ -144,6 +144,27 @@ class Web(unittest.TestCase):
         self.assertEqual(self.post("/api/new-note", {"title": "big", "text": "x" * 20000})[0], 200)
         self.assertEqual(self.note(nid)["text"], "text")
 
+    def test_secret_note(self):
+        blob = "listy-secret-1.600000." + "a" * 22 + "." + "b" * 16 + "." + "c" * 40
+        post = {"X-Todo": "1"}
+        for bad in ("readable text", "", blob + "\nreadable"):
+            self.assertEqual(self.req("POST", "/api/new", {"type": "secret", "title": "Diary", "text": bad}, post)[0], 400)
+        status, body = self.req("POST", "/api/new", {"type": "secret", "title": "Diary", "text": blob}, post)[:2]
+        body = body if isinstance(body, dict) else json.loads(body)
+        self.assertEqual((status, body["id"]), (200, "diary"))
+        self.assertNotIn("diary", [x["id"] for x in body["lists"]])  # widgets etc. never see it
+        self.assertNotIn("diary", [x["id"] for x in web.STORE.snapshot()])
+        s = web.STORE.api("secrets")[1]
+        self.assertEqual([(x["id"], x["title"], x["text"]) for x in s], [("diary", "Diary", blob)])
+        self.assertEqual(self.req("GET", "/api/secrets")[0], 200)
+        self.assertEqual(self.req("POST", "/api/diary/save", {"title": "Diary", "text": "readable"}, post)[0], 400)
+        self.assertEqual(self.req("POST", "/api/diary/add", {"text": "x"}, post)[0], 400)
+        self.assertEqual(self.req("POST", "/api/diary/save", {"title": "D", "text": blob + "d", "rev": s[0]["rev"]}, post)[0], 200)
+        self.assertEqual(self.req("POST", "/api/diary/save", {"title": "D", "text": blob, "rev": s[0]["rev"]}, post)[0], 409)
+        self.assertEqual(web.STORE.get("diary").text, blob + "d")
+        self.assertEqual(self.req("POST", "/api/diary/remove", {}, post)[0], 200)
+        self.assertEqual(web.STORE.api("secrets")[1], [])
+
     def test_new_rename_remove_list(self):
         code, data = self.post("/api/new", {"type": "dated", "title": " Zakupy\n na święta "})
         body = json.loads(data)

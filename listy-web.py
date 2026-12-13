@@ -51,9 +51,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.send(403, {"error": "host"})
         path = self.path.split("?", 1)[0]
-        if path == "/api/lists":
+        if path in ("/api/lists", "/api/secrets"):
             with LOCK:
-                return self.send(*STORE.api("lists"))
+                return self.send(*STORE.api(path.removeprefix("/api/")))
         files = {"/": ("index.html", "text/html; charset=utf-8"),
                  "/manifest.json": ("manifest.json", "application/manifest+json"),
                  "/icon.svg": ("icon.svg", "image/svg+xml")}

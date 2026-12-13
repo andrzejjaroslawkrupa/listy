@@ -5,7 +5,7 @@
         "Description": "Shows and edits a todo list: a local Markdown file or a Listy server",
         "Icon": "view-task",
         "Category": "Utilities",
-        "Version": "1.5",
+        "Version": "1.6",
         "License": "MIT",
         "Authors": [
             {
