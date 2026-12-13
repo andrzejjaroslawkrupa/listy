@@ -17,7 +17,7 @@
 Every file starts with a small header that says what it is, then its title:
 
   ---
-  type: list        (or: dated = list with dates, note, secret = note encrypted by the Android app)
+  type: list        (or: dated = list with dates, note, secret = encrypted note)
   order: 1          (position among the others; optional)
   ---
   # Shopping
@@ -30,7 +30,7 @@ import contextlib, datetime, fcntl, hashlib, json, os, re, sys, time, unicodedat
 
 CONFIG = os.path.expanduser(os.environ.get("LISTY_CONFIG", "~/.config/listy/web.json"))
 TYPES = ("list", "dated", "note", "secret")
-# An encrypted note's text. Encrypted and decrypted only in the app (see "Encrypted notes" in the README);
+# An encrypted note's text. Encrypted and decrypted only in the Android app and the browser (see "Encrypted notes" in the README);
 # here it is checked to be in this form, so that readable text is never stored by mistake.
 SECRET = re.compile(r"listy-secret-1\.\d+\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}")
 TASK = re.compile(r"^(\s*)[-*] \[( |x|X)\] ?(.*)$")
@@ -479,7 +479,7 @@ def migrate(path=None):
 
 def show(doc):
     if doc.is_secret:
-        return print(f"# {doc.title}\n\n(encrypted: open it in the Android app)")
+        return print(f"# {doc.title}\n\n(encrypted: open it in the Android app or on the web page)")
     if doc.is_note:
         return print(f"# {doc.title}\n\n{doc.text}".rstrip())
     n = 0

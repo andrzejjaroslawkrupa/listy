@@ -78,6 +78,8 @@
   .edit label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   .edit .dates { margin-top: 10px; }
   .edit input[type=radio], .edit input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
+  .edit .pw { width: 100%; margin-top: 8px; -webkit-text-security: disc; }
+  .edit .warn { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
   .new { text-align: center; padding: 0 16px 60px; }
   .empty { color: var(--muted); padding: 8px; }
   #status { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--danger);
@@ -88,6 +90,7 @@
 <main id="lists"></main>
 <div class="new"><p class="empty" id="none" hidden></p><button id="new"></button></div>
 <div id="status"></div>
+<script src="/secret.js"></script>
 <script>
 // UI text: English unless the browser prefers a language listed here. To add one, copy the "en" block.
 const STRINGS = {
@@ -97,6 +100,10 @@ const STRINGS = {
     newItem: "New", list: "List", dated: "List with dates", note: "Note", withDates: "Items have dates",
     create: "Create", none: "No lists yet", edit: "Edit", save: "Save", cancel: "Cancel", title: "Title", noteText: "Text",
     conflict: "This was changed elsewhere meanwhile. Save again to replace that version with yours.",
+    secret: "Encrypted note", password: "Password", again: "Password again", newPassword: "New password", differs: "The passwords differ",
+    warn: "The text is encrypted in this browser. Nobody can recover it if you forget the password. The title stays readable.",
+    unlock: "Unlock", lock: "Lock", wrong: "Wrong password", unsupported: "This note needs a newer version of Listy",
+    changePassword: "Change password", working: "One moment…", empty: "Empty note",
     confirmDel: t => `Delete "${t}"?`, confirmCancel: "Discard your changes?",
     span: (n, u) => u === "w" ? `${n} ${n === 1 ? "week" : "weeks"}` : `${n} ${n === 1 ? "day" : "days"}`,
   },
@@ -106,6 +113,10 @@ const STRINGS = {
     newItem: "Nowa", list: "Lista", dated: "Lista z datami", note: "Notatka", withDates: "Pozycje mają daty",
     create: "Utwórz", none: "Nie ma jeszcze żadnych list", edit: "Edytuj", save: "Zapisz", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
     conflict: "W międzyczasie zmieniono to gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
+    secret: "Notatka zaszyfrowana", password: "Hasło", again: "Powtórz hasło", newPassword: "Nowe hasło", differs: "Hasła się różnią",
+    warn: "Tekst jest szyfrowany w tej przeglądarce. Jeśli zapomnisz hasła, nikt go nie odzyska. Tytuł pozostaje czytelny.",
+    unlock: "Odblokuj", lock: "Zablokuj", wrong: "Złe hasło", unsupported: "Ta notatka wymaga nowszej wersji Listy",
+    changePassword: "Zmień hasło", working: "Chwileczkę…", empty: "Pusta notatka",
     confirmDel: t => `Usunąć „${t}”?`, confirmCancel: "Odrzucić zmiany?",
     span: (n, u) => u === "w" ? `${n} tyg.` : `${n} ${n === 1 ? "dzień" : "dni"}`,
   },
@@ -126,6 +137,7 @@ const emptyEl = document.getElementById("none");
 emptyEl.textContent = T.none;
 const cards = {};
 let lastJson = "";
+let plain = [], secrets = [];  // last known lists and notes; encrypted notes, which the server gives out separately
 
 function showError(msg) {
   statusEl.textContent = msg;
@@ -151,10 +163,10 @@ function editor(item, done) {
   const el = document.createElement("div");
   el.className = "edit";
   const isNote = item && item.type === "note";
-  const types = ["list", "dated", "note"].map(t =>
+  const types = ["list", "dated", "note", "secret"].map(t =>
     `<label><input type="radio" name="type" value="${t}" ${t === "list" ? "checked" : ""}>${T[t]}</label>`).join("");
   el.innerHTML = `<form style="padding:0">${item ? "" : `<div class="types">${types}</div>`}
-    <input class="title" autocomplete="off"><textarea></textarea>
+    <input class="title" autocomplete="off"><textarea></textarea>${item ? "" : `<div class="pws" hidden>${newPasswordFields()}</div>`}
     ${item && !isNote ? `<label class="dates"><input type="checkbox">${T.withDates}</label>` : ""}
     <div class="msg"></div><div class="row"><button class="save">${item ? T.save : T.create}</button>
     <button type="button" class="cancel">${T.cancel}</button>
@@ -165,7 +177,13 @@ function editor(item, done) {
   const oldTitle = item ? item.title : "", oldText = isNote ? item.text : "";
   title.value = oldTitle; text.value = oldText;
   if (dates) dates.checked = item.dated;
-  const showText = () => { text.hidden = !(isNote || (!item && form.type.value === "note")); };
+  const isSecret = () => !item && form.type.value === "secret";
+  const showText = () => {
+    text.hidden = !(isNote || (!item && form.type.value === "note") || isSecret());
+    if (item) return;
+    el.querySelector(".pws").hidden = !isSecret();
+    text.spellcheck = title.spellcheck = !isSecret();  // some browsers send text to an online spell checker
+  };
   showText();
   form.onchange = showText;
   let rev = isNote ? item.rev : undefined;  // items of a list may change while it is renamed: no conflict
@@ -176,7 +194,7 @@ function editor(item, done) {
       const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Todo": "1"},
                                    body: JSON.stringify(body)});
       const d = await r.json();
-      if (r.ok) { done(); render(d.lists); return; }
+      if (r.ok) { done(); render(d.lists); refresh(); return; }
       if (r.status === 409) rev = d.lists.find(l => l.id === item.id)?.rev;  // saving again replaces that version
       msg.textContent = r.status === 409 ? T.conflict : d.error;
     } catch (e) { msg.textContent = T.noServer; }
@@ -185,7 +203,10 @@ function editor(item, done) {
   form.onsubmit = e => {
     e.preventDefault();
     if (!title.value.trim()) { title.focus(); return; }
-    if (!item) send("/api/new", {type: form.type.value, title: title.value, text: text.value});
+    if (isSecret()) {
+      const password = checkNewPassword(el, msg);
+      if (password) encryptNew(password, text.value).then(({blob}) => send("/api/new", {type: "secret", title: title.value, text: blob}));
+    } else if (!item) send("/api/new", {type: form.type.value, title: title.value, text: text.value});
     else if (isNote) send(`/api/${item.id}/save`, {title: title.value, text: text.value, rev});
     else send(`/api/${item.id}/rename`, {title: title.value, dated: dates.checked});
   };
@@ -219,6 +240,200 @@ function editable(el) {
     el.editing = true;
     el.append(ed);
   };
+}
+
+// --- encrypted notes: encrypted and decrypted here, the server never gets the password or the readable text ---
+
+// not type=password: the browser would offer to save it, and warn about http
+const passwordField = (cls, label) => {
+  const masked = CSS.supports("-webkit-text-security", "disc");
+  return `<input class="pw ${cls}" type="${masked ? "text" : "password"}" placeholder="${label}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`;
+};
+const newPasswordFields = () => passwordField("pw1", T.password) + passwordField("pw2", T.again) + `<p class="warn">${T.warn}</p>`;
+
+function checkNewPassword(el, msg) {
+  const a = el.querySelector(".pw1"), b = el.querySelector(".pw2");
+  msg.textContent = a.value && a.value !== b.value ? T.differs : "";
+  if (a.value && a.value === b.value) return a.value;
+  (a.value ? b : a).focus();
+  return null;
+}
+
+const deriveKey = (password, prefix) => new Promise((resolve, reject) => {  // takes about a second, on purpose
+  const w = new Worker("/secret.js");
+  w.onmessage = e => { w.terminate(); resolve(e.data); };
+  w.onerror = e => { w.terminate(); reject(e); };
+  w.postMessage({password, prefix});
+});
+
+async function encryptNew(password, text) {
+  const prefix = ListySecret.newPrefix(), key = await deriveKey(password, prefix);
+  return {prefix, key, blob: ListySecret.encrypt(key, prefix, text)};
+}
+
+// el.open = {key, prefix, rev, title, text} while unlocked; el.draft = {title, text} while it is being edited.
+// Locking forgets all of that, except a draft: it stays, but is only shown again after the password.
+function lockSecret(el) {
+  if (!el.open) return;
+  if (el.draft) el.locked = {key: el.open.key, prefix: el.open.prefix, rev: el.open.rev, title: el.open.title, text: el.open.text};
+  el.open = null;
+  showSecret(el);
+}
+
+function renderSecret(item) {
+  let el = cards[item.id];
+  if (!el) {
+    el = document.createElement("section");
+    el.className = "card secret";
+    el.innerHTML = `<header><h2></h2><button class="icon lockbtn">${T.lock}</button>
+      <button class="icon editbtn">${T.edit}</button></header><div class="body"></div>`;
+    el.querySelector(".lockbtn").onclick = () => lockSecret(el);
+    el.querySelector(".editbtn").onclick = () => { el.draft = {title: el.open.title, text: el.open.text}; el.editing = true; showSecret(el); };
+    main.appendChild(el);
+    cards[item.id] = el;
+    el.item = item;
+    showSecret(el);
+  }
+  const changed = el.item.rev !== item.rev;
+  el.item = item;
+  el.querySelector("h2").textContent = "🔒 " + item.title;
+  if (changed && el.open && !el.draft && el.open.rev !== item.rev) lockSecret(el);  // changed elsewhere
+}
+
+function showSecret(el) {
+  const body = el.querySelector(".body");
+  el.querySelector(".lockbtn").hidden = !el.open;
+  el.querySelector(".editbtn").hidden = !el.open || !!el.draft;
+  if (!el.open) return showUnlock(el, body);
+  if (el.draft) return showSecretEditor(el, body);
+  const text = document.createElement("div");
+  text.className = "notetext";
+  text.textContent = el.open.text || T.empty;
+  body.replaceChildren(text);
+}
+
+function endDraft(el) { el.draft = el.locked = null; el.editing = false; }
+
+async function saveApi(path, body) {
+  try {
+    const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Todo": "1"}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (d.lists) plain = d.lists;
+    await loadSecrets();
+    return {ok: r.ok, conflict: r.status === 409, error: r.status === 409 ? T.conflict : d.error};
+  } catch (e) { return {ok: false, error: T.noServer}; }
+}
+
+async function removeSecret(el, msg) {
+  if (!confirm(T.confirmDel(el.item.title))) return;
+  const r = await saveApi(`/api/${el.item.id}/remove`, {rev: el.item.rev});
+  if (!r.ok) { msg.textContent = r.error; return; }
+  endDraft(el);
+  el.open = null;
+  render(plain);
+}
+
+function showUnlock(el, body) {
+  body.innerHTML = `<div class="edit" style="padding-top:0"><form style="padding:0">${passwordField("one", T.password)}<div class="msg"></div>
+    <div class="row"><button class="save">${T.unlock}</button>
+    ${el.draft ? `<button type="button" class="cancel">${T.cancel}</button>` : ""}
+    <button type="button" class="delete">${T.del}</button></div></form></div>`;
+  const input = body.querySelector(".one"), msg = body.querySelector(".msg"), button = body.querySelector(".save");
+  body.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    const password = input.value, item = el.item;
+    if (!password || button.disabled) return;
+    const blob = item.text;
+    if (!ListySecret.supported(blob)) { msg.textContent = T.unsupported; return; }
+    input.value = msg.textContent = "";
+    button.disabled = true;
+    button.textContent = T.working;
+    let open = null;
+    if (el.draft) {  // a draft belongs to the version it was started from
+      const key = await deriveKey(password, el.locked.prefix);
+      if (key.every((b, i) => b === el.locked.key[i])) open = el.locked;
+    } else {
+      const prefix = ListySecret.prefixOf(blob), key = await deriveKey(password, prefix), text = ListySecret.decrypt(key, blob);
+      if (text !== null) open = {key, prefix, rev: item.rev, title: item.title, text};
+    }
+    button.disabled = false;
+    button.textContent = T.unlock;
+    if (!open) { msg.textContent = T.wrong; input.focus(); return; }
+    if (document.hidden) return;  // left meanwhile
+    el.open = open;
+    el.locked = null;
+    showSecret(el);
+  };
+  body.querySelector(".delete").onclick = () => removeSecret(el, msg);  // also the way out if the password is forgotten
+  const cancel = body.querySelector(".cancel");
+  if (cancel) cancel.onclick = () => { if (confirm(T.confirmCancel)) { endDraft(el); showSecret(el); } };
+}
+
+function showSecretEditor(el, body) {
+  body.innerHTML = `<div class="edit" style="padding-top:0"><form style="padding:0"><input class="title" autocomplete="off" spellcheck="false">
+    <textarea spellcheck="false" autocomplete="off"></textarea><div class="pws" hidden>${newPasswordFields()}</div><div class="msg"></div>
+    <div class="row"><button class="save">${T.save}</button><button type="button" class="cancel">${T.cancel}</button>
+    <button type="button" class="change">${T.changePassword}</button><button type="button" class="delete">${T.del}</button></div></form></div>`;
+  const title = body.querySelector(".title"), text = body.querySelector("textarea"), msg = body.querySelector(".msg");
+  const pws = body.querySelector(".pws"), change = body.querySelector(".change");
+  title.placeholder = T.title; text.placeholder = T.noteText;
+  title.value = el.draft.title; text.value = el.draft.text;
+  title.oninput = text.oninput = () => { el.draft = {title: title.value, text: text.value}; };
+  change.onclick = () => { pws.hidden = false; change.hidden = true; body.querySelector(".pw1").placeholder = T.newPassword; body.querySelector(".pw1").focus(); };
+  const save = body.querySelector(".save");
+  body.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    if (save.disabled) return;
+    if (!title.value.trim()) { title.focus(); return; }
+    let password = null;
+    if (!pws.hidden && !(password = checkNewPassword(body, msg))) return;
+    save.disabled = title.readOnly = text.readOnly = true;
+    const was = el.open, value = text.value, name = title.value.trim();
+    const next = password ? await encryptNew(password, value)
+      : {key: was.key, prefix: was.prefix, blob: ListySecret.encrypt(was.key, was.prefix, value)};
+    const r = await saveApi(`/api/${el.item.id}/save`, {title: name, text: next.blob, rev: was.rev});
+    const now = secrets.find(s => s.id === el.item.id);
+    if (r.ok) {
+      const left = !el.open;  // locked while it was being saved
+      endDraft(el);
+      el.open = left || !now ? null : {key: next.key, prefix: next.prefix, rev: now.rev, title: name, text: value};
+      if (now) el.item = now;
+      render(plain);
+      showSecret(el);
+      return;
+    }
+    if (r.conflict) (el.open || el.locked).rev = now?.rev;  // saving again replaces that version
+    msg.textContent = r.error;
+    save.disabled = title.readOnly = text.readOnly = false;
+  };
+  body.querySelector(".cancel").onclick = () => {
+    if ((title.value === el.open.title && text.value === el.open.text) || confirm(T.confirmCancel)) {
+      const stale = el.open.rev !== el.item.rev;
+      endDraft(el);
+      if (stale) el.open = null;
+      showSecret(el);
+    }
+  };
+  body.querySelector(".delete").onclick = () => removeSecret(el, msg);
+  text.focus();
+}
+
+// locked again when the page is left (other tab, minimised, screen off) or not used for 5 minutes
+const lockAll = () => Object.values(cards).forEach(lockSecret);
+document.addEventListener("visibilitychange", () => { if (document.hidden) lockAll(); });
+window.addEventListener("pagehide", lockAll);
+let lastUse = Date.now();
+for (const type of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+  addEventListener(type, () => { lastUse = Date.now(); }, {passive: true, capture: true});
+}
+setInterval(() => { if (Date.now() - lastUse > 5 * 60000) lockAll(); }, 5000);
+window.addEventListener("beforeunload", e => {  // a draft is only in this page
+  if (Object.values(cards).some(c => c.draft && c.item.type === "secret")) e.preventDefault();
+});
+
+async function loadSecrets() {
+  const r = await fetch("/api/secrets", {cache: "no-store"});
+  if (r.ok) secrets = await r.json();
 }
 
 function noteCard(list) {
@@ -273,6 +488,8 @@ function card(list) {
 }
 
 function render(lists) {
+  plain = lists;
+  lists = [...lists, ...secrets];
   const json = JSON.stringify(lists);
   if (json === lastJson) return;
   lastJson = json;
@@ -282,6 +499,7 @@ function render(lists) {
   emptyEl.hidden = lists.length > 0;
   for (const list of lists) {
     if (list.type === "note") { renderNote(list); continue; }
+    if (list.type === "secret") { renderSecret(list); continue; }
     const el = card(list);
     el.item = list;
     const open = list.items.filter(i => i.kind === "task" && !i.done).length;
@@ -337,7 +555,9 @@ function render(lists) {
 async function refresh() {
   try {
     const r = await fetch("/api/lists", {cache: "no-store"});
-    render(await r.json());
+    const lists = await r.json();
+    await loadSecrets();
+    render(lists);
     if (statusEl.textContent === T.noServer) showError("");
   } catch (e) { showError(T.noServer); }
 }

@@ -38,8 +38,9 @@ green for 7 days after it, yellow the next 7 and red after that, and are display
 **Notes** are plain text, shown exactly as written. If a note changed elsewhere while you were editing it, the first save
 says so instead of overwriting it.
 
-**Encrypted notes** are made and read only in the Android app, with a password asked for every time: the note locks again
-when you leave the app or open another tab. The phone encrypts the text, so the server, its backups and the network only see
+**Encrypted notes** are made and read in the Android app and on the web page, with a password asked for every time: the note
+locks again when you leave the app or page, open another tab, or (web) after 5 minutes without use. The phone or browser
+encrypts the text (`web/secret.js`: browsers offer their own encryption only to https pages), so the server, its backups and the network only see
 `listy-secret-1.<iterations>.<salt>.<iv>.<ciphertext>` (base64url; AES-256-GCM, key = PBKDF2-HMAC-SHA256 of the password, the
 first three fields as additional data). The title is not encrypted. A forgotten password can't be recovered. They are not in
 `/api/lists`, so widgets, Home Assistant and the other apps never show them.

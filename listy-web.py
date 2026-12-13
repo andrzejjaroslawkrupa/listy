@@ -56,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(*STORE.api(path.removeprefix("/api/")))
         files = {"/": ("index.html", "text/html; charset=utf-8"),
                  "/manifest.json": ("manifest.json", "application/manifest+json"),
+                 "/secret.js": ("secret.js", "text/javascript; charset=utf-8"),
                  "/icon.svg": ("icon.svg", "image/svg+xml")}
         if path in files:
             name, ctype = files[path]
