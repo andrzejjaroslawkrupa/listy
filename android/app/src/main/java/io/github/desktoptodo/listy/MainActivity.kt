@@ -14,6 +14,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -345,6 +347,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun AddBar(list: TodoList, online: Boolean, focus: Boolean, add: (String) -> Unit) {
         val ctx = LocalContext.current
@@ -375,29 +378,28 @@ class MainActivity : ComponentActivity() {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                 )
-                if (!list.dated) {
-                    IconButton(onClick = { submit() }, enabled = online && name.isNotBlank()) { Icon(Icons.Filled.Add, stringResource(R.string.add)) }
-                }
+                IconButton(onClick = { submit() }, enabled = online && name.isNotBlank()) { Icon(Icons.Filled.Add, stringResource(R.string.add)) }
             }
             if (list.dated) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(stringResource(R.string.start))
-                    OutlinedButton(onClick = {
-                        DatePickerDialog(ctx, { _, y, m, d -> start = LocalDate.of(y, m + 1, d) },
-                            start.year, start.monthValue - 1, start.dayOfMonth).show()
-                    }) { Text(start.format(dmy)) }
-                    Text("+")
-                    OutlinedTextField(
-                        weeks, { v -> weeks = v.filter(Char::isDigit).take(3) }, Modifier.width(72.dp),
-                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    Text(stringResource(R.string.weeks_short))
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = { submit() }, enabled = online && name.isNotBlank()) { Text(stringResource(R.string.add)) }
+                // wraps, so that nothing is squeezed on a narrow screen or with large text
+                FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically)) {
+                        Text(stringResource(R.string.start))
+                        OutlinedButton(onClick = {
+                            DatePickerDialog(ctx, { _, y, m, d -> start = LocalDate.of(y, m + 1, d) },
+                                start.year, start.monthValue - 1, start.dayOfMonth).show()
+                        }) { Text(start.format(dmy), maxLines = 1) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically)) {
+                        Text("+")
+                        OutlinedTextField(
+                            weeks, { v -> weeks = v.filter(Char::isDigit).take(3) }, Modifier.width(72.dp),
+                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                        Text(stringResource(R.string.weeks_short), maxLines = 1)
+                    }
                 }
             }
         }
