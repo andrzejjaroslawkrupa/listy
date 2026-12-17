@@ -1,6 +1,7 @@
 package io.github.desktoptodo.listy
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -77,6 +78,7 @@ object Repo {
     private val _state = MutableStateFlow(Snapshot(emptyList(), online = true))
     val state: StateFlow<Snapshot> = _state
     private var loaded = false
+    @Volatile private var lastWidgetRefresh = 0L
     private val _secrets = MutableStateFlow(emptyList<TodoList>())
     /** Encrypted notes. Kept apart from [state] on purpose: widgets and their settings only know what is in there. */
     val secrets: StateFlow<List<TodoList>> = _secrets
@@ -107,6 +109,23 @@ object Repo {
             store(c, request(url(c) + "/api/lists"), online = true)
         } catch (e: IOException) {
             store(c, null, online = false, error = message(c, e))
+        }
+    }
+
+    /**
+     * The phone redrew the widgets (app update, reboot, launcher reload) from the cached lists, which may be old
+     * and may still say "offline": ask the server right away instead of waiting for the next [SyncWorker].
+     * A failure changes nothing (right after a reboot the network may not be up yet); the periodic sync follows.
+     */
+    suspend fun refreshForWidgets(c: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWidgetRefresh < 30_000) return  // one launcher reload sends several updates
+        lastWidgetRefresh = now
+        cached(c)
+        try {
+            store(c, request(url(c) + "/api/lists"), online = true)
+        } catch (e: IOException) {
+            // keep what is shown
         }
     }
 

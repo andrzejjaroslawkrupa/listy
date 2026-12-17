@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.util.Log
+import io.github.desktoptodo.listy.Repo
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Draws widgets right away, in this process.
@@ -70,12 +72,14 @@ object Render {
         for (id in appWidgetIds) one(c, widgetFor(c, id), m.getGlanceIdBy(id))
     }
 
-    /** For AppWidgetProvider callbacks: keeps the receiver alive until the widgets are drawn. */
+    /** For AppWidgetProvider callbacks: keeps the receiver alive until the widgets are drawn and refreshed. */
     fun fromReceiver(receiver: BroadcastReceiver, c: Context, appWidgetIds: IntArray) {
         val pending = receiver.goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             try {
                 ids(c.applicationContext, appWidgetIds)
+                Repo.schedule(c.applicationContext)
+                withTimeoutOrNull(20_000) { Repo.refreshForWidgets(c.applicationContext) }  // redraws if anything changed
             } finally {
                 pending.finish()
             }
