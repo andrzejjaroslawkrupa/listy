@@ -80,4 +80,7 @@
     <string name="change_password">Change password</string>
     <string name="title_not_encrypted">Title (not encrypted)</string>
     <string name="set_password">Set password</string>
+    <string name="section">Section</string>
+    <string name="new_section">New section</string>
+    <string name="section_delete_help">Deleting a section keeps its items: they join the section above.</string>
 </resources>

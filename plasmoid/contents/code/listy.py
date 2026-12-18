@@ -3,7 +3,10 @@
 
   listy lists                       all lists and notes
   listy [-l NAME]                   print a list or note (NAME = id or title; default: the first list)
-  listy [-l NAME] add TEXT...       add an item
+  listy [-l NAME] add TEXT...       add an item (to the part above the first ## heading)
+  listy [-l NAME] add -s SEC TEXT   add an item under the heading SEC (start of its text is enough)
+  listy [-l NAME] move N SEC        move item N under heading SEC ("-" = the part above the first heading)
+  listy [-l NAME] section TITLE     add a section (## heading) at the end
   listy [-l NAME] done N            toggle item N (number from the list)
   listy [-l NAME] rm N              delete item N
   listy [-l NAME] clear             remove all done items
@@ -337,15 +340,47 @@ def edit(lines, action, data):
             for _, _, done, t in tasks(lines):
                 if not done and due_info(t)[0].strip().lower() == text.lower():
                     return "nothing"
+        sec = find_section(lines, data.get("section"))
+        if sec is None:
+            return "changed"
+        insert(lines, sec, f"- [ ] {text}")
+    elif action == "section":  # new section {text} at the end
+        text = one_line(data.get("text")).lstrip("#").strip()
+        if not text:
+            return "empty"
+        if any(s[1].lower() == text.lower() for s in sections(lines)[1:]):
+            return "exists"
         while lines and not lines[-1].strip():
             lines.pop()
-        lines.append(f"- [ ] {text}")
-    elif action in ("edit", "toggle", "delete"):
+        lines.extend(["", f"## {text}"])
+    elif action in ("section-rename", "section-delete"):  # {line, text: heading text[, new]}
+        sec = find_section(lines, data)
+        if not sec or sec[0] < 0:
+            return "changed"
+        i = sec[0]
+        if action == "section-delete":  # only the heading goes: its items join the section above
+            del lines[i]
+            if 0 < i <= len(lines) and not lines[i - 1].strip():
+                del lines[i - 1]
+        else:
+            new = one_line(data.get("new")).lstrip("#").strip()
+            if not new:
+                return "empty"
+            lines[i] = lines[i][:len(lines[i]) - len(lines[i].lstrip("#"))] + " " + new
+    elif action in ("edit", "toggle", "delete", "move"):
         i = int(data.get("line", -1))
         m = TASK.match(lines[i]) if 0 <= i < len(lines) else None
         if not m or m.group(3) != data.get("text"):
             return "changed"
-        if action == "delete":
+        if action == "move":  # {line, text, section}: to the end of another section
+            target = find_section(lines, data.get("section"))
+            if target is None:
+                return "changed"
+            if target[2] <= i < target[3]:
+                return "nothing"
+            del lines[i]
+            insert(lines, find_section(lines, data.get("section")), f"- [{m.group(2)}] {m.group(3)}")
+        elif action == "delete":
             del lines[i]
         elif action == "toggle":
             lines[i] = f"{m.group(1)}- [{' ' if m.group(2) != ' ' else 'x'}] {m.group(3)}"
@@ -360,6 +395,35 @@ def edit(lines, action, data):
     else:
         return "bad action"
     return None
+
+
+def sections(lines):
+    """[(heading line, heading text, first line, end)]: the part before the first heading comes first,
+    with heading line -1 and no text."""
+    start = header(lines)[1]
+    body = start + 1 if start < len(lines) and lines[start].startswith("# ") else start
+    heads = [i for i in range(body, len(lines)) if lines[i].startswith("#")]
+    marks = [(-1, "", body)] + [(h, lines[h].lstrip("#").strip(), h + 1) for h in heads]
+    return [(h, t, b, heads[k] if k < len(heads) else len(lines)) for k, (h, t, b) in enumerate(marks)]
+
+
+def find_section(lines, ref):
+    """The section a client means: None/-1 = the part before the first heading, else {line, text} of its
+    heading (found by its text if lines moved). None if it isn't there any more."""
+    secs = sections(lines)
+    if not isinstance(ref, dict) or int(ref.get("line", -1)) < 0:
+        return secs[0]
+    text = str(ref.get("text") or "").strip()
+    same = [s for s in secs[1:] if s[1] == text]
+    return next((s for s in same if s[0] == int(ref["line"])), same[0] if same else None)
+
+
+def insert(lines, sec, line):
+    """Adds a line at the end of a section, before the blank lines that separate it from the next one."""
+    i = sec[3]
+    while i > sec[2] and not lines[i - 1].strip():
+        i -= 1
+    lines.insert(i, line)
 
 
 def parse(lines):
@@ -520,8 +584,23 @@ def main(a, store=None):
         if cmd == "path":
             return print(os.path.realpath(doc.path))
         data = {}
-        if cmd in ("add", "rename") and rest:
-            data = {"text" if cmd == "add" else "title": " ".join(rest)}
+        def section(name):
+            if name == "-":
+                return None
+            found = [x for x in sections(doc.lines)[1:] if x[1].lower().startswith(name.lower())]
+            exact = [x for x in found if x[1].lower() == name.lower()]
+            if len(exact or found) != 1:
+                sys.exit(f"no single section called {name}: " + ", ".join(x[1] for x in sections(doc.lines)[1:]))
+            return {"line": (exact or found)[0][0], "text": (exact or found)[0][1]}
+        if cmd == "add" and rest[:1] == ["-s"] and len(rest) > 2:
+            data = {"text": " ".join(rest[2:]), "section": section(rest[1])}
+        elif cmd in ("add", "rename", "section") and rest:
+            data = {"title" if cmd == "rename" else "text": " ".join(rest)}
+        elif cmd == "move" and len(rest) > 1 and rest[0].isdigit():
+            item = next((t for t in tasks(doc.lines) if t[1] == int(rest[0])), None)
+            if not item:
+                sys.exit(f"no item {rest[0]}")
+            data = {"line": item[0], "text": item[3], "section": section(" ".join(rest[1:]))}
         elif cmd in ("done", "toggle", "rm") and len(rest) == 1 and rest[0].isdigit():
             item = next((t for t in tasks(doc.lines) if t[1] == int(rest[0])), None)
             if not item:

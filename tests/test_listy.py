@@ -59,6 +59,50 @@ class Parse(unittest.TestCase):
         self.assertEqual(texts, ["early", "late", "undated", "H", "z", "a"])
 
 
+class Sections(unittest.TestCase):
+    BASE = ["---", "type: list", "---", "# P", "- [ ] a", "- [ ] b", "", "## Quick", "- [ ] q1", ""]
+    QUICK = {"line": 7, "text": "Quick"}
+
+    def run_edit(self, action, data):
+        lines = list(self.BASE)
+        return todo.edit(lines, action, data), lines
+
+    def test_add_goes_to_the_top_part(self):
+        err, lines = self.run_edit("add", {"text": "c"})
+        self.assertIsNone(err)
+        self.assertEqual(lines[4:8], ["- [ ] a", "- [ ] b", "- [ ] c", ""])
+
+    def test_add_to_section(self):
+        _, lines = self.run_edit("add", {"text": "q2", "section": self.QUICK})
+        self.assertEqual(lines[7:], ["## Quick", "- [ ] q1", "- [ ] q2", ""])
+
+    def test_section_found_by_text_or_refused(self):
+        _, lines = self.run_edit("add", {"text": "q2", "section": {"line": 3, "text": "Quick"}})
+        self.assertEqual(lines[9], "- [ ] q2")
+        self.assertEqual(self.run_edit("add", {"text": "x", "section": {"line": 7, "text": "Gone"}})[0], "changed")
+
+    def test_move(self):
+        _, lines = self.run_edit("move", {"line": 4, "text": "a", "section": self.QUICK})
+        self.assertEqual(lines[4:], ["- [ ] b", "", "## Quick", "- [ ] q1", "- [ ] a", ""])
+        _, lines = self.run_edit("move", {"line": 8, "text": "q1", "section": None})
+        self.assertEqual(lines[4:], ["- [ ] a", "- [ ] b", "- [ ] q1", "", "## Quick", ""])
+        self.assertEqual(self.run_edit("move", {"line": 4, "text": "a"})[0], "nothing")
+
+    def test_new_rename_delete_section(self):
+        err, lines = self.run_edit("section", {"text": "New"})
+        self.assertEqual(lines[-2:], ["", "## New"])
+        self.assertEqual(self.run_edit("section", {"text": "quick"})[0], "exists")
+        _, lines = self.run_edit("section-rename", {**self.QUICK, "new": "Checks"})
+        self.assertEqual(lines[7], "## Checks")
+        _, lines = self.run_edit("section-delete", self.QUICK)
+        self.assertEqual(lines[4:], ["- [ ] a", "- [ ] b", "- [ ] q1", ""])
+
+    def test_empty_top_part(self):
+        lines = ["# T", "## A"]
+        todo.edit(lines, "add", {"text": "m"})
+        self.assertEqual(lines, ["# T", "- [ ] m", "## A"])
+
+
 class Header(unittest.TestCase):
     def test_read(self):
         self.assertEqual(todo.header(["---", "type: dated", "x-y: a b", "---", "# T"]), ({"type": "dated", "x-y": "a b"}, 4))

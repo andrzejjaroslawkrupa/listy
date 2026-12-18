@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -223,6 +225,9 @@ class MainActivity : ComponentActivity() {
 
         fun act(list: String, action: String, data: JSONObject = JSONObject()) =
             scope.launch { Repo.act(this@MainActivity, list, action, data) }
+        // several changes one after the other (each one is checked against the file as the one before left it)
+        fun actAll(list: String, steps: List<Pair<String, JSONObject>>) =
+            scope.launch { for ((action, data) in steps) Repo.act(this@MainActivity, list, action, data) }
 
         Scaffold(
             topBar = {
@@ -285,9 +290,11 @@ class MainActivity : ComponentActivity() {
                 // the pager already knows the new page count while it still has the previous `lists`, hence getOrNull
                 HorizontalPager(pager, Modifier.weight(1f), key = { lists.getOrNull(it)?.id ?: "page $it" }) { page ->
                     val l = lists.getOrNull(page) ?: return@HorizontalPager
-                    if (l.secret != null) SecretPage(l) else if (l.note != null) NotePage(l) else ListPage(l, snap.online, ::act)
+                    if (l.secret != null) SecretPage(l) else if (l.note != null) NotePage(l) else ListPage(l, snap.online, ::act, ::actAll)
                 }
-                current?.takeIf { !it.isNote }?.let { AddBar(it, snap.online, focusAdd && openList == null) { text -> act(it.id, "add", JSONObject().put("text", text)) } }
+                current?.takeIf { !it.isNote }?.let { AddBar(it, snap.online, focusAdd && openList == null) { text, section ->
+                    act(it.id, "add", JSONObject().put("text", text).put("section", section.ref()))
+                }  }
             }
         }
         dialog?.let { id ->
@@ -312,8 +319,14 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    private fun ListPage(list: TodoList, online: Boolean, act: (String, String, JSONObject) -> Unit) {
+    private fun ListPage(
+        list: TodoList, online: Boolean, act: (String, String, JSONObject) -> Unit,
+        actAll: (String, List<Pair<String, JSONObject>>) -> Unit,
+    ) {
         var menu by remember { mutableStateOf<Item?>(null) }
+        var headingMenu by remember { mutableStateOf<Item?>(null) }
+        var newSection by remember { mutableStateOf(false) }
+        val sections = list.sections()
         if (list.items.isEmpty()) {
             Text(stringResource(R.string.nothing_to_do), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.outline)
         }
@@ -360,7 +373,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     "heading" -> Text(
-                        item.text, Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                        item.text,
+                        Modifier.fillMaxWidth()
+                            .combinedClickable(enabled = online, onClick = {}, onLongClick = { headingMenu = item })
+                            .padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
                         color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                     )
                     else -> Text(
@@ -369,19 +385,85 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            item(key = "new section") {
+                TextButton(onClick = { newSection = true }, enabled = online, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) {
+                    Icon(Icons.Filled.Add, null)
+                    Text(stringResource(R.string.new_section))
+                }
+            }
+        }
+        headingMenu?.let { item ->
+            var text by remember(item) { mutableStateOf(item.text) }
+            val data = JSONObject().put("line", item.line).put("text", item.text)
+            AlertDialog(
+                onDismissRequest = { headingMenu = null },
+                title = { Text(stringResource(R.string.section)) },
+                text = {
+                    Column {
+                        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true)
+                        Text(stringResource(R.string.section_delete_help), Modifier.padding(top = 8.dp),
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = text.isNotBlank(), onClick = {
+                        if (text.trim() != item.text) act(list.id, "section-rename", JSONObject(data.toString()).put("new", text.trim()))
+                        headingMenu = null
+                    }) { Text(stringResource(R.string.save)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { act(list.id, "section-delete", data); headingMenu = null }) {
+                        Icon(Icons.Filled.Delete, null)
+                        Text(stringResource(R.string.delete))
+                    }
+                },
+            )
+        }
+        if (newSection) {
+            var text by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { newSection = false },
+                title = { Text(stringResource(R.string.new_section)) },
+                text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text(stringResource(R.string.note_title)) }) },
+                confirmButton = {
+                    TextButton(enabled = text.isNotBlank(), onClick = {
+                        act(list.id, "section", JSONObject().put("text", text.trim()))
+                        newSection = false
+                    }) { Text(stringResource(R.string.create)) }
+                },
+                dismissButton = { TextButton(onClick = { newSection = false }) { Text(stringResource(R.string.cancel)) } },
+            )
         }
         menu?.let { item ->
             var text by remember(item) { mutableStateOf(item.raw) }
+            val from = list.sectionOf(item)
+            var to by remember(item) { mutableStateOf(from) }
             val data = JSONObject().put("line", item.line).put("text", item.raw)
             AlertDialog(
                 onDismissRequest = { menu = null },
                 title = { Text(stringResource(R.string.task)) },
-                text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
+                text = {
+                    Column {
+                        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth())
+                        if (sections.size > 1) {
+                            Text(stringResource(R.string.section), Modifier.padding(top = 12.dp, bottom = 2.dp),
+                                fontSize = 13.sp, color = MaterialTheme.colorScheme.outline)
+                            SectionChips(sections, to, wrap = true) { to = it }
+                        }
+                    }
+                },
                 confirmButton = {
                     TextButton(
                         enabled = text.isNotBlank(),
                         onClick = {
-                            if (text.trim() != item.raw) act(list.id, "edit", JSONObject(data.toString()).put("new", text.trim()))
+                            val new = text.trim()
+                            val steps = mutableListOf<Pair<String, JSONObject>>()
+                            if (new != item.raw) steps += "edit" to JSONObject(data.toString()).put("new", new)
+                            if (to != from) {
+                                steps += "move" to JSONObject().put("line", item.line).put("text", new).put("section", to.ref())
+                            }
+                            actAll(list.id, steps)
                             menu = null
                         },
                     ) { Text(stringResource(R.string.save)) }
@@ -398,9 +480,12 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun AddBar(list: TodoList, online: Boolean, focus: Boolean, add: (String) -> Unit) {
+    private fun AddBar(list: TodoList, online: Boolean, focus: Boolean, add: (String, Section) -> Unit) {
         val ctx = LocalContext.current
         var name by remember(list.id) { mutableStateOf("") }
+        var sectionText by remember(list.id) { mutableStateOf<String?>(null) }  // null: the part above the first heading
+        val sections = list.sections()
+        val section = sections.drop(1).firstOrNull { it.text == sectionText } ?: sections[0]
         var start by remember(list.id) { mutableStateOf(LocalDate.now()) }
         var weeks by remember(list.id) { mutableStateOf("6") }
         val focusRequester = remember { FocusRequester() }
@@ -415,14 +500,17 @@ class MainActivity : ComponentActivity() {
                 text += " @${start.format(dmy)}" + (if (w > 0) "+${w}w" else "")
                 start = LocalDate.now(); weeks = "6"
             }
-            add(text)
+            add(text, section)
             name = ""
         }
         Column(Modifier.fillMaxWidth().padding(8.dp)) {
+            if (sections.size > 1) {
+                SectionChips(sections, section, Modifier.padding(bottom = 4.dp)) { sectionText = if (it.line >= 0) it.text else null }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     name, { name = it }, Modifier.weight(1f).focusRequester(focusRequester),
-                    placeholder = { Text(if (list.dated) stringResource(R.string.name) else stringResource(R.string.add_to, list.title)) },
+                    placeholder = { Text(if (list.dated) stringResource(R.string.name) else stringResource(R.string.add_to, section.text)) },
                     singleLine = true, enabled = online,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -453,6 +541,38 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** A part of a list: the part above the first heading (line -1, shown with the list's title), or a heading and what follows. */
+data class Section(val line: Int, val text: String) {
+    fun ref(): Any = if (line < 0) JSONObject.NULL else JSONObject().put("line", line).put("text", text)
+}
+
+fun TodoList.sections() = listOf(Section(-1, title)) + items.filter { it.kind == "heading" }.map { Section(it.line, it.text) }
+
+/** Headings split the items into blocks that sorting by date never mixes, so the last heading above is the item's. */
+fun TodoList.sectionOf(item: Item): Section {
+    var s = Section(-1, title)
+    for (i in items) {
+        if (i.line == item.line) break
+        if (i.kind == "heading") s = Section(i.line, i.text)
+    }
+    return s
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SectionChips(
+    sections: List<Section>, selected: Section, modifier: Modifier = Modifier, wrap: Boolean = false, onSelect: (Section) -> Unit,
+) {
+    val chips: @Composable () -> Unit = {
+        for (s in sections) {
+            FilterChip(selected = s == selected, onClick = { onSelect(s) }, label = { Text(s.text, maxLines = 1) })
+        }
+    }
+    // in a dialog all of them are visible; above the add box one scrolling row keeps the list tall
+    if (wrap) FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
+    else Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { chips() }
 }
 
 /** New list or note ([list] == null: asks which), or a list's title and whether its items have dates. */

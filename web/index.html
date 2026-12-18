@@ -58,6 +58,8 @@
   form .when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 14px; }
   form .when input { width: auto; padding: 6px 8px; }
   form .when input[type=number] { width: 4.5em; }
+  form select.section { margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+                        background: var(--bg); color: var(--text); font: inherit; font-size: 14px; max-width: 100%; }
   form .when button { margin-left: auto; border: 0; border-radius: 8px; padding: 7px 14px; font: inherit;
                       background: var(--accent); color: #fff; cursor: pointer; }
   form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -96,7 +98,7 @@
 const STRINGS = {
   en: {
     noServer: "Can't reach the server", clearDone: "Clear done", name: "Name", addEnter: "Add and press Enter",
-    start: "Start", weeksShort: "wk", add: "Add", nothing: "Nothing to do", del: "Delete",
+    start: "Start", weeksShort: "wk", add: "Add", section: "Section", newSection: "New section…", nothing: "Nothing to do", del: "Delete",
     newItem: "New", list: "List", dated: "List with dates", note: "Note", withDates: "Items have dates",
     create: "Create", none: "No lists yet", edit: "Edit", save: "Save", cancel: "Cancel", title: "Title", noteText: "Text",
     conflict: "This was changed elsewhere meanwhile. Save again to replace that version with yours.",
@@ -109,7 +111,7 @@ const STRINGS = {
   },
   pl: {
     noServer: "Brak połączenia z serwerem", clearDone: "Usuń zrobione", name: "Nazwa", addEnter: "Dodaj i naciśnij Enter",
-    start: "Start", weeksShort: "tyg.", add: "Dodaj", nothing: "Nic do zrobienia", del: "Usuń",
+    start: "Start", weeksShort: "tyg.", add: "Dodaj", section: "Sekcja", newSection: "Nowa sekcja…", nothing: "Nic do zrobienia", del: "Usuń",
     newItem: "Nowa", list: "Lista", dated: "Lista z datami", note: "Notatka", withDates: "Pozycje mają daty",
     create: "Utwórz", none: "Nie ma jeszcze żadnych list", edit: "Edytuj", save: "Zapisz", cancel: "Anuluj", title: "Tytuł", noteText: "Treść",
     conflict: "W międzyczasie zmieniono to gdzie indziej. Zapisz ponownie, by zastąpić tamtą wersję swoją.",
@@ -170,6 +172,7 @@ function editor(item, done) {
     ${item && !isNote ? `<label class="dates"><input type="checkbox">${T.withDates}</label>` : ""}
     <div class="msg"></div><div class="row"><button class="save">${item ? T.save : T.create}</button>
     <button type="button" class="cancel">${T.cancel}</button>
+    ${item && !isNote ? `<button type="button" class="addsection">${T.newSection}</button>` : ""}
     ${item ? `<button type="button" class="delete">${T.del}</button>` : ""}</div></form>`;
   const form = el.querySelector("form"), title = el.querySelector(".title"), text = el.querySelector("textarea");
   const msg = el.querySelector(".msg"), dates = el.querySelector(".dates input");
@@ -212,6 +215,11 @@ function editor(item, done) {
   };
   el.querySelector(".cancel").onclick = () => {
     if ((title.value === oldTitle && text.value === oldText) || confirm(T.confirmCancel)) done();
+  };
+  const addSection = el.querySelector(".addsection");
+  if (addSection) addSection.onclick = () => {
+    const name = (prompt(T.newSection.replace("…", "")) || "").trim();
+    if (name) send(`/api/${item.id}/section`, {text: name});
   };
   if (item) el.querySelector(".delete").onclick = () => {
     if (confirm(T.confirmDel(item.title))) send(`/api/${item.id}/remove`, {rev});
@@ -460,10 +468,17 @@ function card(list) {
   el.className = "card";
   el.innerHTML = `<header><h2></h2><button class="icon clear" title="${T.clearDone}">${T.clearDone}</button>
     <button class="icon editbtn">${T.edit}</button></header>
-    <ul></ul><form><input class="name" placeholder="${list.dated ? T.name : T.addEnter}" autocomplete="off">
+    <ul></ul><form><select class="section" title="${T.section}"></select><input class="name" placeholder="${list.dated ? T.name : T.addEnter}" autocomplete="off">
     ${list.dated ? `<div class="when">${T.start} <input type="date" class="start" required> +
       <input type="number" class="weeks" min="0" max="104" value="6"> ${T.weeksShort} <button>${T.add}</button></div>` : ""}</form>`;
   el.querySelector(".clear").onclick = () => post(list.id, "clear");
+  const sec = el.querySelector(".section");
+  sec.onchange = () => {
+    if (sec.value !== "new") { sec.dataset.text = sec.selectedOptions[0].textContent; return; }
+    const name = (prompt(T.newSection.replace("…", "")) || "").trim();
+    sec.value = "-1";
+    if (name) { sec.dataset.text = name; post(list.id, "section", {text: name}); }  // and stays picked for the next item
+  };
   const inp = el.querySelector(".name"), start = el.querySelector(".start"), weeks = el.querySelector(".weeks");
   const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   if (start) { start.value = today(); inp.addEventListener("focus", () => { if (!inp.value) start.value = today(); }); }
@@ -479,12 +494,27 @@ function card(list) {
       text += ` @${d}.${m}.${y}` + (w > 0 ? `+${w}w` : "");
       start.value = today(); weeks.value = 6;
     }
-    post(list.id, "add", {text});
+    const sec = el.querySelector(".section");
+    const head = el.item.items.find(i => i.kind === "heading" && String(i.line) === sec.value);
+    post(list.id, "add", {text, section: head ? {line: head.line, text: head.text} : null});
     inp.value = "";
   };
   editable(el);
   main.appendChild(el);
   return cards[list.id] = el;
+}
+
+// the add form's section picker: the part above the first heading, every heading, "New section…"
+function sections(sel, list) {
+  const heads = list.items.filter(i => i.kind === "heading");
+  const want = sel.dataset.text;
+  sel.replaceChildren();
+  const opt = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; sel.append(o); };
+  opt("-1", list.title);
+  for (const h of heads) opt(String(h.line), h.text);
+  opt("new", T.newSection);
+  sel.hidden = !heads.length;
+  sel.value = String(heads.find(h => h.text === want)?.line ?? -1);
 }
 
 function render(lists) {
@@ -508,6 +538,7 @@ function render(lists) {
     const c = document.createElement("span"); c.className = "count"; c.textContent = open || "";
     h.appendChild(c);
     el.querySelector(".clear").style.display = list.items.some(i => i.done) ? "" : "none";
+    sections(el.querySelector(".section"), list);
     const ul = el.querySelector("ul");
     ul.replaceChildren();
     if (!list.items.length) {

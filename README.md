@@ -7,7 +7,7 @@ also edit, add or remove files by hand.
 
 | Part | Path | What it is |
 |---|---|---|
-| CLI | `listy.py` | `listy lists`, `listy new list\|dated\|note TITLE`, `listy -l NAME add/done N/rm N/clear/rename/trash`; also the code the web server and the widget share |
+| CLI | `listy.py` | `listy lists`, `listy new list\|dated\|note TITLE`, `listy -l NAME add [-s SECTION]/done N/rm N/move N SECTION/section TITLE/clear/rename/trash`; also the code the web server and the widget share |
 | Plasma widget | `plasmoid/` | Plasma 6 applet `io.github.listy`, shows one list or note from the local folder or a listy-web server; click its title to switch or add one |
 | Web page | `listy-web.py`, `web/` | PWA served on one address you choose (e.g. a Tailscale IP), systemd unit `listy-web.service` |
 | Home Assistant | `ha/custom_components/listy` | to-do entities synced through the web API |
@@ -34,6 +34,14 @@ name is the list's id and stays the same when the title changes. Deleted lists a
 **Dated lists** are for things that come due some time after you start them (maintenance, follow-ups, anything with a
 waiting period). Their add form asks for a start date and a number of weeks. Items are coloured grey before the date,
 green for 7 days after it, yellow the next 7 and red after that, and are displayed sorted by due date.
+
+**Sections**: a `##` heading starts a section of a list; the part above the first heading is its main section, shown
+with the list's title. New items go to the end of the main section unless a section is chosen, so apps without a section
+picker (Plasma widget, Windows app, Home Assistant) never add to the last heading by accident. The Android app picks the
+section above its add box, moves an item from its long-press dialog, renames or deletes a section by long-pressing its
+heading (its items join the section above), and has "New section" at the end of the list. The web page has a section
+picker in the add form (shown once a list has sections) and "New section…" in the list's Edit form. CLI:
+`listy add -s SECTION TEXT`, `listy move N SECTION` (`-` = main section), `listy section TITLE`.
 
 **Notes** are plain text, shown exactly as written. If a note changed elsewhere while you were editing it, the first save
 says so instead of overwriting it.
@@ -119,8 +127,10 @@ Windows 10/11). Local build on Windows: `cd windows && npm ci && npm run tauri b
 
 `android/` is a native Kotlin app (Jetpack Compose + Glance widgets), minimum Android 8:
 
-- the app shows every list as a tab: tap to tick, long-press to rename or delete, add at the bottom (dated lists get
-  a start date + weeks form), "Clear done" clears done items; it polls every 3 s while open
+- the app shows every list as a tab: tap to tick, long-press to edit, delete or move to another section, add at the
+  bottom (chips above the box pick the section; dated lists get a start date + weeks form), "Clear done" clears done
+  items; long-press a section heading to rename or delete it, "New section" is at the end of the list; it polls every
+  3 s while open
 - home-screen widget "List": adding one asks which list it shows (change it later with the widget's
   reconfigure/pencil button); tick items, clear done, refresh, "+" opens the app at that list
 - widgets refresh after every action, while the app is open, on the refresh button, and every 15 min in the background
@@ -139,16 +149,18 @@ Local build: `cd android && ./gradlew assembleRelease` (JDK 17 + Android SDK; se
 ## Web API
 
 `GET /api/lists` gives everything: `id`, `title`, `type` (`list`/`note`), `dated`, `rev`, `items`, and a note's `text`.
-Changes are `POST` with header `X-Todo: 1` and a JSON body, and answer with all lists as they are afterwards:
 `GET /api/secrets` gives the encrypted notes: `id`, `title`, `type` (`secret`), `rev`, `text` (encrypted); they are made and changed like notes.
+Changes are `POST` with header `X-Todo: 1` and a JSON body, and answer with all lists as they are afterwards:
 
 | Path | Body |
 |---|---|
 | `/api/new` | `{type: "list"/"dated"/"note", title, text}` → also the new `id` |
 | `/api/<id>/rename` | `{title, dated}` |
 | `/api/<id>/remove` | `{}` (whole list or note, to `.trash`) |
-| `/api/<list>/add` | `{text, unique}` |
-| `/api/<list>/toggle`, `delete`, `edit` | `{line, text}`, for edit also `new`; `409` if the line changed meanwhile |
+| `/api/<list>/add` | `{text, unique, section}`; `section` = `{line, text}` of a heading item, or `null`/left out for the main section |
+| `/api/<list>/toggle`, `delete`, `edit`, `move` | `{line, text}`, for edit also `new`, for move also `section`; `409` if the line changed meanwhile |
+| `/api/<list>/section` | `{text}`: new `##` section at the end (`400` "exists" if the name is taken) |
+| `/api/<list>/section-rename`, `section-delete` | `{line, text}` of the heading, for rename also `new`; delete keeps the items |
 | `/api/<list>/clear` | `{}` (removes done items) |
 | `/api/<note>/save` | `{title, text, rev}`; `409` if the note is no longer at `rev` (leave it out to skip the check) |
 

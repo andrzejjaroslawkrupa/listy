@@ -82,4 +82,7 @@
     <string name="change_password">Zmień hasło</string>
     <string name="title_not_encrypted">Tytuł (nieszyfrowany)</string>
     <string name="set_password">Ustaw hasło</string>
+    <string name="section">Sekcja</string>
+    <string name="new_section">Nowa sekcja</string>
+    <string name="section_delete_help">Usunięcie sekcji nie usuwa jej pozycji: dołączą do sekcji powyżej.</string>
 </resources>
