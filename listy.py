@@ -449,12 +449,13 @@ def parse(lines):
 
 
 def sort_by_due(items):
-    """Within each block of consecutive tasks (between headings/notes), order by next-step date;
-    undated tasks keep their file order after the dated ones. Lists without dates are unchanged."""
+    """Within each block of consecutive tasks (between headings/notes), open tasks come before ticked ones;
+    each group is ordered by next-step date, undated tasks keeping their file order after the dated ones.
+    Only the display order changes: the file and the CLI's numbering keep file order."""
     out, block = [], []
     def flush():
-        if any("due" in t for t in block):
-            block.sort(key=lambda t: (0, t["due"]) if "due" in t else (1, ""))  # stable sort
+        dated = any("due" in t for t in block)
+        block.sort(key=lambda t: (t["done"],) + (((0, t["due"]) if "due" in t else (1, "")) if dated else ()))
         out.extend(block); block.clear()
     for it in items:
         if it["kind"] == "task":

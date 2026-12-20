@@ -58,6 +58,13 @@ class Parse(unittest.TestCase):
         texts = [i["text"] for i in todo.parse(lines)]
         self.assertEqual(texts, ["early", "late", "undated", "H", "z", "a"])
 
+    def test_ticked_items_shown_last(self):
+        lines = ["- [x] ticked", "- [ ] a", "- [x] old @2026-01-01", "- [ ] new", "## H", "- [x] h1", "- [ ] h2"]
+        texts = [i["text"] for i in todo.parse(lines)]
+        self.assertEqual(texts, ["a", "new", "old", "ticked", "H", "h2", "h1"])
+        dated = ["- [x] d1 @2026-01-01", "- [ ] late @2026-02-01", "- [ ] early @2026-01-05"]
+        self.assertEqual([i["text"] for i in todo.parse(dated)], ["early", "late", "d1"])
+
 
 class Sections(unittest.TestCase):
     BASE = ["---", "type: list", "---", "# P", "- [ ] a", "- [ ] b", "", "## Quick", "- [ ] q1", ""]
