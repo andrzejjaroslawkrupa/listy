@@ -35,8 +35,6 @@ PlasmoidItem {
     property string form: ""      // "" = the list, "edit" = its settings / the note's text, "new" = new list or note
     property string rev: ""       // the version of a note that a save replaces
     property string lastJson: ""
-    property int seq: 0
-    property var waiting: ({})    // running commands -> what to do with their answer
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.DefaultBackground | PlasmaCore.Types.ConfigurableBackground
@@ -54,12 +52,15 @@ PlasmoidItem {
     function fromText(it) { return it.start ? dmy(it.start) + " + " + spanText(it) : (it.from || "") }
     function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function q(s) { return "'" + String(s).split("'").join("'\\''") + "'" }
+    property int seq: 0
+    // Runs a command in a DataSource of its own, deleted afterwards: a DataSource keeps the answer of every
+    // command it ever ran, so a shared one makes plasmashell slower with each refresh.
+    function run(cmd, done) { runner.createObject(root, { done: done || null }).connectSource(cmd + " #" + (++seq)) }
     // One web API call, over HTTP or (local folder) through listy.py; done(status, answer), status 0 = no answer.
     function api(path, data, done) {
         if (!url) {
-            const cmd = "python3 " + q(script) + " api " + q(path) + (data ? " " + q(JSON.stringify(data)) : "") + " #" + (++seq)
-            waiting[cmd] = done
-            return exec.connectSource(cmd)
+            const cmd = "python3 " + q(script) + " api " + q(path) + (data ? " " + q(JSON.stringify(data)) : "")
+            return run(cmd, done)
         }
         const xhr = new XMLHttpRequest()
         xhr.onreadystatechange = function() {
@@ -115,18 +116,22 @@ PlasmoidItem {
     function toggle(it) { act("toggle", { line: it.line, text: raw(it) }) }
     function remove(it) { act("delete", { line: it.line, text: raw(it) }) }
 
-    P5S.DataSource {
-        id: exec
-        engine: "executable"
-        connectedSources: []
-        onNewData: (source, data) => {
-            disconnectSource(source)
-            const done = root.waiting[source]
-            delete root.waiting[source]
-            if (!done) return
-            let out = null
-            try { out = JSON.parse(data["stdout"]) } catch (e) { root.error = data["stderr"] || "listy.py" }
-            done(out ? out.status : 0, out ? out.body : null)
+    Component {
+        id: runner
+        P5S.DataSource {
+            id: exec
+            property var done: null
+            engine: "executable"
+            connectedSources: []
+            onNewData: (source, data) => {
+                disconnectSource(source)
+                const done = exec.done
+                exec.destroy()
+                if (!done) return
+                let out = null
+                try { out = JSON.parse(data["stdout"]) } catch (e) { root.error = data["stderr"] || "listy.py" }
+                done(out ? out.status : 0, out ? out.body : null)
+            }
         }
     }
 
@@ -207,7 +212,7 @@ PlasmoidItem {
                 text: root.remote ? i18n("Open the web page") : i18n("Open the file in an editor")
                 PC3.ToolTip.text: text; PC3.ToolTip.visible: hovered
                 onClicked: root.remote ? Qt.openUrlExternally(root.url)
-                    : exec.connectSource('xdg-open "$(python3 ' + root.q(root.script) + " -l " + root.q(root.current.id) + ' path)" #' + (++root.seq))
+                    : root.run('xdg-open "$(python3 ' + root.q(root.script) + " -l " + root.q(root.current.id) + ' path)"')
             }
         }
 

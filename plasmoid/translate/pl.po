@@ -17,7 +17,7 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 "
 "|| n%100>=20) ? 1 : 2);\n"
 
-#: ../contents/config/config.qml:6 ../contents/ui/main.qml:225
+#: ../contents/config/config.qml:6 ../contents/ui/main.qml:230
 msgid "List"
 msgstr "Lista"
 
@@ -62,7 +62,7 @@ msgstr "Lista lub notatka:"
 msgid "Default weeks:"
 msgstr "Domyślnie tygodni:"
 
-#: ../contents/ui/main.qml:47
+#: ../contents/ui/main.qml:45
 msgctxt "waiting period"
 msgid "%1 week"
 msgid_plural "%1 weeks"
@@ -70,7 +70,7 @@ msgstr[0] "%1 tydzień"
 msgstr[1] "%1 tygodnie"
 msgstr[2] "%1 tygodni"
 
-#: ../contents/ui/main.qml:48
+#: ../contents/ui/main.qml:46
 msgctxt "waiting period"
 msgid "%1 day"
 msgid_plural "%1 days"
@@ -78,12 +78,12 @@ msgstr[0] "%1 dzień"
 msgstr[1] "%1 dni"
 msgstr[2] "%1 dni"
 
-#: ../contents/ui/main.qml:51
+#: ../contents/ui/main.qml:49
 msgctxt "start date · waiting period"
 msgid "start %1 · +%2"
 msgstr "start %1 · +%2"
 
-#: ../contents/ui/main.qml:106
+#: ../contents/ui/main.qml:107
 msgid ""
 "This was changed elsewhere meanwhile. Save again to replace that version "
 "with yours."
@@ -91,120 +91,120 @@ msgstr ""
 "W międzyczasie zmieniono to gdzie indziej. Zapisz ponownie, by zastąpić "
 "tamtą wersję swoją."
 
-#: ../contents/ui/main.qml:109
+#: ../contents/ui/main.qml:110
 msgid "The server is too old for this: update Listy there"
 msgstr "Serwer jest na to za stary: zaktualizuj tam Listy"
 
-#: ../contents/ui/main.qml:153
+#: ../contents/ui/main.qml:158
 msgid "Show another list or note, or make a new one"
 msgstr "Pokaż inną listę lub notatkę albo utwórz nową"
 
-#: ../contents/ui/main.qml:170
+#: ../contents/ui/main.qml:175
 msgid "New list or note…"
 msgstr "Nowa lista lub notatka…"
 
-#: ../contents/ui/main.qml:179
+#: ../contents/ui/main.qml:184
 msgid "offline"
 msgstr "offline"
 
-#: ../contents/ui/main.qml:181
+#: ../contents/ui/main.qml:186
 msgid "Server unreachable, showing the last known list (read-only)"
 msgstr "Serwer niedostępny, pokazuję ostatni znany stan (tylko do odczytu)"
 
-#: ../contents/ui/main.qml:189
+#: ../contents/ui/main.qml:194
 msgid "Edit"
 msgstr "Edytuj"
 
-#: ../contents/ui/main.qml:198
+#: ../contents/ui/main.qml:203
 msgid "Remove done items"
 msgstr "Usuń zrobione"
 
-#: ../contents/ui/main.qml:207
+#: ../contents/ui/main.qml:212
 msgid "Open the file in an editor"
 msgstr "Otwórz plik w edytorze"
 
-#: ../contents/ui/main.qml:207
+#: ../contents/ui/main.qml:212
 msgid "Open the web page"
 msgstr "Otwórz stronę"
 
-#: ../contents/ui/main.qml:226
+#: ../contents/ui/main.qml:231
 msgid "List with dates"
 msgstr "Lista z datami"
 
-#: ../contents/ui/main.qml:227
+#: ../contents/ui/main.qml:232
 msgid "Note"
 msgstr "Notatka"
 
-#: ../contents/ui/main.qml:233
+#: ../contents/ui/main.qml:238
 msgid "Title"
 msgstr "Tytuł"
 
-#: ../contents/ui/main.qml:236
+#: ../contents/ui/main.qml:241
 msgid "Items have dates"
 msgstr "Pozycje mają daty"
 
-#: ../contents/ui/main.qml:242
+#: ../contents/ui/main.qml:247
 msgid "Text"
 msgstr "Treść"
 
-#: ../contents/ui/main.qml:252 ../contents/ui/main.qml:360
+#: ../contents/ui/main.qml:257 ../contents/ui/main.qml:365
 msgid "Delete"
 msgstr "Usuń"
 
-#: ../contents/ui/main.qml:252
+#: ../contents/ui/main.qml:257
 msgid "Really delete?"
 msgstr "Na pewno usunąć?"
 
-#: ../contents/ui/main.qml:257
+#: ../contents/ui/main.qml:262
 msgid "Cancel"
 msgstr "Anuluj"
 
-#: ../contents/ui/main.qml:259
+#: ../contents/ui/main.qml:264
 msgid "Create"
 msgstr "Utwórz"
 
-#: ../contents/ui/main.qml:259
+#: ../contents/ui/main.qml:264
 msgid "Save"
 msgstr "Zapisz"
 
-#: ../contents/ui/main.qml:276
+#: ../contents/ui/main.qml:281
 msgid "Empty note"
 msgstr "Pusta notatka"
 
-#: ../contents/ui/main.qml:368
+#: ../contents/ui/main.qml:373
 msgid "No lists yet"
 msgstr "Nie ma jeszcze żadnych list"
 
-#: ../contents/ui/main.qml:368
+#: ../contents/ui/main.qml:373
 msgid "Nothing to do"
 msgstr "Nic do zrobienia"
 
-#: ../contents/ui/main.qml:368
+#: ../contents/ui/main.qml:373
 msgid "This list is gone; click the title to pick another"
 msgstr "Tej listy już nie ma; kliknij tytuł, by wybrać inną"
 
-#: ../contents/ui/main.qml:378
+#: ../contents/ui/main.qml:383
 msgid "Add item and press Enter"
 msgstr "Dodaj i naciśnij Enter"
 
-#: ../contents/ui/main.qml:378
+#: ../contents/ui/main.qml:383
 msgid "Name (Enter = add)"
 msgstr "Nazwa (Enter = dodaj)"
 
-#: ../contents/ui/main.qml:385
+#: ../contents/ui/main.qml:390
 msgid "Start"
 msgstr "Start"
 
-#: ../contents/ui/main.qml:390
+#: ../contents/ui/main.qml:395
 msgctxt "date format hint, keep the order day.month.year"
 msgid "dd.mm.yyyy"
 msgstr "dd.mm.rrrr"
 
-#: ../contents/ui/main.qml:401
+#: ../contents/ui/main.qml:406
 msgctxt "weeks, short"
 msgid "wk"
 msgstr "tyg."
 
-#: ../contents/ui/main.qml:403
+#: ../contents/ui/main.qml:408
 msgid "Add"
 msgstr "Dodaj"
